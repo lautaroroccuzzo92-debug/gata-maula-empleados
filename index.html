@@ -1106,7 +1106,8 @@
 
   <!-- PANTALLA: CALENDARIO DE PAGOS -->
   <div id="pantalla-calendario" class="oculto">
-    <h2 class="section-title" style="margin-top:0">Calendario de pagos a proveedores</h2>
+    <h2 class="section-title" style="margin-top:0">Calendario de pagos</h2>
+    <div id="calendario-confirmar"></div>
     <div class="card" id="calendario-resumen"></div>
     <button class="agregar-producto" id="btn-calendario-nuevo">+ Agregar pago</button>
     <button class="secundario" id="btn-calendario-ver-pagados">Ver pagados</button>
@@ -3888,8 +3889,15 @@ async function actualizarBadgeCalendario() {
     const { count, error } = await sb.from('calendario_pagos')
       .select('id', { count: 'exact', head: true }).eq('pagado', false).lte('fecha_vencimiento', limite.toISOString().slice(0, 10));
     if (error) throw error;
-    badge.textContent = count || 0;
-    badge.classList.toggle('oculto', !count);
+    // sumo los pagos de impuestos que esperan confirmación (si todavía no existe la tabla, no cuentan)
+    let porConfirmar = 0;
+    try {
+      const r = await sb.from('impuestos_mail').select('id', { count: 'exact', head: true }).eq('estado', 'para_confirmar');
+      if (!r.error) porConfirmar = r.count || 0;
+    } catch (e2) { /* nada */ }
+    const total = (count || 0) + porConfirmar;
+    badge.textContent = total;
+    badge.classList.toggle('oculto', !total);
   } catch (e) {
     badge.classList.add('oculto');
   }
@@ -5612,6 +5620,7 @@ document.getElementById('btn-cal-pag-todo').onclick = () => { calPagTodo = true;
 
 // Factura o remito de un pago del calendario, con su número (los que vienen de una deuda cargada en la app traen también el remito).
 function comprobanteCalendario(c) {
+  if (c.origen === 'mail') return { tipo: 'Impuesto', num: c.nro_factura || '', texto: 'Impuesto' + (c.nro_factura ? ' · N° de pago ' + c.nro_factura : '') + ' (del mail del contador)' };
   const ie = c.ingresos_egresos || {};
   const fac = c.nro_factura || ie.factura_numero || '';
   const rem = ie.remito_numero || '';
@@ -5625,6 +5634,52 @@ function diasHasta(fechaIso) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
   const f = new Date(fechaIso + 'T00:00:00');
   return Math.round((f - hoy) / 86400000);
+}
+
+// Pagos de impuestos que la IA leyó de los mails del contador y que quedaron dudosos: se confirman acá antes de entrar al calendario
+const CONCEPTOS_IMPUESTOS = ['CONTRIBUCION MUNICIPAL', 'INGRESOS BRUTOS', 'IVA', 'AUTONOMOS', 'ANTICIPO GANANCIAS', 'CARGAS SOCIALES - APORTES Y CONTRIB.', 'SINDICATO',
+  'HONORARIOS PROFESIONALES', 'SEGUROS', 'SADAIC', 'BROMATOLOGA', 'ADICAPIF', 'RECOLECCION BASURA', 'IMPUESTO AL DEBITO Y CREDITO', 'GASTOS BANCARIOS', 'OTROS EGRESOS'];
+async function cargarImpuestosParaConfirmar() {
+  const cont = document.getElementById('calendario-confirmar');
+  cont.innerHTML = '';
+  try {
+    const { data, error } = await sb.from('impuestos_mail').select('*').eq('estado', 'para_confirmar').order('vencimiento', { ascending: true, nullsFirst: false });
+    if (error || !data || !data.length) return;
+    cont.innerHTML = `<div class="card" style="border-color:var(--rojo)"><h2 class="section-title" style="margin-top:0">📬 Para confirmar (${data.length})</h2>
+      <div class="aviso" style="margin-top:0">Pagos que la IA leyó de los mails del contador y que tienen algún dato dudoso. Revisalos: al confirmar entran al calendario.</div>` +
+      data.map(p => `<div class="lista-item" data-id="${p.id}" style="display:block">
+        <div class="nombre">${escaparHtml(p.organismo || 'Sin organismo')} · ${escaparHtml(p.impuesto || 'Impuesto')}${p.periodo ? ' ' + escaparHtml(p.periodo) : ''}</div>
+        <div class="sub">${escaparHtml(p.resumen || '')}${p.identificador ? ' · N° ' + escaparHtml(p.identificador) : ''} · confianza ${escaparHtml(p.confianza || '?')}</div>
+        <div class="fila2" style="margin-top:6px">
+          <div><label style="margin-top:0">Importe</label><input type="number" step="0.01" class="ic-importe" value="${p.importe != null ? Number(p.importe) : ''}"></div>
+          <div><label style="margin-top:0">Vencimiento</label><input type="date" class="ic-venc" value="${p.vencimiento || ''}"></div>
+        </div>
+        <label>Cuenta del estado de resultados</label>
+        <select class="ic-concepto">${CONCEPTOS_IMPUESTOS.map(c => `<option value="${c}"${c === p.concepto_eerr ? ' selected' : ''}>${c}</option>`).join('')}</select>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="big ic-ok" style="margin:0">Cargar al calendario</button>
+          <button type="button" class="secundario ic-no" style="margin:0">Descartar</button></div>
+        <div class="ic-res"></div></div>`).join('') + '</div>';
+    cont.querySelectorAll('[data-id]').forEach(fila => {
+      const res = fila.querySelector('.ic-res');
+      fila.querySelector('.ic-ok').onclick = async () => {
+        const importe = Number(fila.querySelector('.ic-importe').value), venc = fila.querySelector('.ic-venc').value;
+        if (!(importe > 0) || !venc) { res.innerHTML = '<div class="estado-box estado-error">Completá el importe y el vencimiento.</div>'; return; }
+        fila.querySelector('.ic-ok').disabled = true;
+        const { error: e } = await sb.rpc('impuesto_mail_confirmar', { p_id: fila.dataset.id, p_importe: importe, p_vencimiento: venc, p_concepto: fila.querySelector('.ic-concepto').value });
+        if (e) { fila.querySelector('.ic-ok').disabled = false; res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(e.message)}</div>`; return; }
+        cargarCalendario();
+        actualizarBadgeCalendario();
+      };
+      fila.querySelector('.ic-no').onclick = async () => {
+        if (!confirm('¿Descartar este pago? No entra al calendario.')) return;
+        const { error: e } = await sb.rpc('impuesto_mail_descartar', { p_id: fila.dataset.id });
+        if (e) { res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(e.message)}</div>`; return; }
+        cargarImpuestosParaConfirmar();
+        actualizarBadgeCalendario();
+      };
+    });
+  } catch (e) { /* si todavía no está la tabla, no se muestra nada */ }
 }
 
 async function cargarCalendario() {
@@ -5649,6 +5704,7 @@ async function cargarCalendario() {
       });
     }
     CALENDARIO = (pend.data || []).concat(pagados);
+    cargarImpuestosParaConfirmar();
     DESCUENTO_EFECTIVO = {};
     const dto = await sb.from('proveedores').select('id,descuento_efectivo_pct').gt('descuento_efectivo_pct', 0);
     if (!dto.error) (dto.data || []).forEach(p => { DESCUENTO_EFECTIVO[p.id] = Number(p.descuento_efectivo_pct); });
