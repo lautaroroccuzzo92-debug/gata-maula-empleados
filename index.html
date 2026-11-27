@@ -351,6 +351,8 @@
       </label>
       <label>Fecha</label>
       <input type="date" id="rev-fecha">
+      <label>Vencimiento de la factura <span class="sub" style="text-transform:none">(solo si la trae; se usa en proveedores como EPEC)</span></label>
+      <input type="date" id="rev-vencimiento">
       <div class="producto-row" style="margin-top:8px">
         <div class="fila2">
           <div><label style="margin-top:0">N° Factura</label><input type="text" id="rev-nro-factura"></div>
@@ -655,6 +657,7 @@
     <h2 class="section-title" style="margin-top:0">Stock</h2>
     <button class="secundario oculto" id="btn-stock-contar" style="margin-top:0">🧮 Contar stock</button>
     <input type="text" id="stock-buscador" placeholder="Buscar insumo...">
+    <div id="stock-repetidos"></div>
     <div id="stock-form-pedido" class="card oculto">
       <h2 class="section-title" style="margin-top:0" id="sp-titulo">Mínimo y pedido</h2>
       <input type="hidden" id="sp-insumo-id">
@@ -1895,6 +1898,7 @@ function cargarPantallaRevision(datos) {
   document.getElementById('rev-tipo').value = datos.tipo || 'FACTURA';
   document.getElementById('rev-proveedor').value = datos.proveedor || '';
   document.getElementById('rev-fecha').value = datos.fecha || new Date().toISOString().slice(0,10);
+  document.getElementById('rev-vencimiento').value = /^\d{4}-\d{2}-\d{2}$/.test(datos.fecha_vencimiento || '') ? datos.fecha_vencimiento : '';
   document.getElementById('rev-nro-factura').value = datos.numero_factura || '';
   document.getElementById('rev-nro-remito').value = datos.numero_remito || '';
   document.getElementById('rev-observaciones').value = '';
@@ -1920,6 +1924,52 @@ function cargarPantallaRevision(datos) {
   }
 
   revisarProveedor();
+  cargarConceptosProveedor().then(refrescarConceptosFilas);
+}
+
+// ---------- Concepto de cada línea (cuenta del estado de resultados) ----------
+// Todas las líneas pueden llevar cualquier concepto de Egresos (o uno nuevo escrito a mano). La app propone el de la categoría y,
+// si la categoría es "Otros", el último concepto que se usó con ese proveedor.
+const CONCEPTO_POR_CATEGORIA = {
+  'FIAMBRES Y QUESOS': 'FIAMBRES Y QUESOS', 'VERMUT': 'VERMUT', 'COCINA': 'COCINA', 'INSUMOS DE LIMPIEZA': 'INSUMOS DE LIMPIEZA', 'PAN': 'PAN',
+  'DESCARTABLES': 'DESCARTABLES', 'VERDULERÍA': 'VERDULERIA', 'COMIDA DE PERSONAL': 'COMIDA DE PERSONAL', 'OTROS': 'GASTOS DIARIOS NO CLASIFICADOS'
+};
+const CONCEPTOS_NO_FACTURA = ['PAGO DEUDA PROVEEDORES', 'INGRESOS NO HABITUALES'];
+let CONCEPTO_PROVEEDOR = {}; // proveedor (normalizado) -> último concepto usado
+async function cargarConceptosProveedor() {
+  try {
+    const { data: provs } = await sb.from('proveedores').select('id,nombre');
+    const nombres = {};
+    (provs || []).forEach(p => { nombres[p.id] = normalizarTexto(p.nombre); });
+    const { data } = await sb.from('ingresos_egresos').select('proveedor_id,concepto,fecha').not('proveedor_id', 'is', null)
+      .in('forma', ['deuda_proveedores', 'egreso_efectivo', 'egreso_banco']).gt('monto', 0).order('fecha', { ascending: false }).limit(1500);
+    CONCEPTO_PROVEEDOR = {};
+    (data || []).forEach(e => {
+      const n = nombres[e.proveedor_id];
+      if (!n || CONCEPTO_PROVEEDOR[n] || ['GASTOS DIARIOS NO CLASIFICADOS', 'OTROS EGRESOS', ...CONCEPTOS_NO_FACTURA].includes(e.concepto)) return;
+      CONCEPTO_PROVEEDOR[n] = e.concepto;
+    });
+  } catch (e) { CONCEPTO_PROVEEDOR = {}; }
+}
+function conceptoSugeridoFila(div) {
+  const c = CONCEPTO_POR_CATEGORIA[div.querySelector('.p-categoria').value] || 'GASTOS DIARIOS NO CLASIFICADOS';
+  if (c !== 'GASTOS DIARIOS NO CLASIFICADOS') return c;
+  return CONCEPTO_PROVEEDOR[normalizarTexto(document.getElementById('rev-proveedor').value.trim())] || c;
+}
+function aplicarConceptoSugerido(div) {
+  if (div.dataset.conceptoManual === '1') return;
+  const sel = div.querySelector('.p-concepto');
+  const c = conceptoSugeridoFila(div);
+  if (![...sel.options].some(o => o.value === c)) sel.insertBefore(new Option(c, c), sel.querySelector('[value="__otro__"]'));
+  sel.value = c;
+  div.querySelector('.p-concepto-otro').classList.add('oculto');
+}
+function refrescarConceptosFilas() {
+  document.querySelectorAll('#lista-productos .producto-row').forEach(aplicarConceptoSugerido);
+}
+function leerConceptoFila(div) {
+  const v = div.querySelector('.p-concepto').value;
+  return v === '__otro__' ? div.querySelector('.p-concepto-otro').value.trim().toUpperCase() : v;
 }
 
 function revisarProveedor() {
@@ -1977,7 +2027,7 @@ document.getElementById('rev-proveedor').addEventListener('input', (e) => {
   });
 });
 document.getElementById('rev-proveedor').addEventListener('blur', () => {
-  setTimeout(() => { revisarProveedor(); reevaluarMatches(); }, 200); // timeout para permitir el click en una sugerencia antes de ocultarla
+  setTimeout(() => { revisarProveedor(); reevaluarMatches(); refrescarConceptosFilas(); }, 200); // timeout para permitir el click en una sugerencia antes de ocultarla
 });
 
 document.getElementById('rev-pagado').onchange = (e) => {
@@ -1992,6 +2042,9 @@ function agregarFilaProducto(p) {
   div.innerHTML = `
     <label style="margin-top:0">Categoría</label>
     <select class="p-categoria">${opcionesCat}</select>
+    <label>Concepto en Egresos <span class="sub" style="text-transform:none">(a qué cuenta del estado de resultados va)</span></label>
+    <select class="p-concepto">${CONCEPTOS_EGRESO.filter(c => !CONCEPTOS_NO_FACTURA.includes(c)).map(c => `<option value="${c}">${c}</option>`).join('')}<option value="__otro__">➕ Otro concepto (escribirlo)...</option></select>
+    <input type="text" class="p-concepto-otro oculto" placeholder="Escribí el concepto nuevo (ej. FLETE, SEGURIDAD...)" style="margin-top:6px">
     <div class="fila2">
       <div><label>Marca</label><input type="text" class="p-marca" value="${p.marca || ''}"></div>
       <div><label>Descripción</label><input type="text" class="p-descripcion" value="${p.descripcion || ''}"></div>
@@ -2020,7 +2073,14 @@ function agregarFilaProducto(p) {
     <button class="quitar-producto">✕ Quitar producto</button>
   `;
   div.querySelector('.quitar-producto').onclick = () => div.remove();
+  const selConcepto = div.querySelector('.p-concepto');
+  selConcepto.addEventListener('change', () => {
+    div.dataset.conceptoManual = '1';
+    div.querySelector('.p-concepto-otro').classList.toggle('oculto', selConcepto.value !== '__otro__');
+  });
+  div.querySelector('.p-categoria').addEventListener('change', () => aplicarConceptoSugerido(div));
   cont.appendChild(div);
+  aplicarConceptoSugerido(div);
   prepararMatchFila(div);
 }
 document.getElementById('btn-agregar-producto').onclick = () => agregarFilaProducto({});
@@ -2041,6 +2101,7 @@ function leerProductosDeFormulario() {
     sumar_stock: req && !div.querySelector('.p-sumar-wrap').classList.contains('oculto') ? div.querySelector('.p-sumar-stock').checked : null,
     reemplaza_insumo_id: req && v ? (div.querySelector('.p-reemplaza').value || null) : null,
     categoria: div.querySelector('.p-categoria').value,
+    concepto: leerConceptoFila(div),
     marca: div.querySelector('.p-marca').value.trim(),
     descripcion: div.querySelector('.p-descripcion').value.trim(),
     kg_litros: div.querySelector('.p-kg').value ? Number(div.querySelector('.p-kg').value) : null,
@@ -2063,6 +2124,12 @@ document.getElementById('btn-confirmar').onclick = async () => {
     alert('Agregá al menos un producto.');
     return;
   }
+  const sinConcepto = Array.from(document.querySelectorAll('#lista-productos .producto-row')).filter(d => !leerConceptoFila(d));
+  if (sinConcepto.length) {
+    sinConcepto[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    alert('Elegí el concepto de todas las líneas (o escribí el concepto nuevo si elegiste "Otro").');
+    return;
+  }
   const pendientes = productosSinInsumo();
   if (pendientes.length) {
     pendientes[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2076,6 +2143,7 @@ document.getElementById('btn-confirmar').onclick = async () => {
     tipo: document.getElementById('rev-tipo').value,
     proveedor: document.getElementById('rev-proveedor').value.trim(),
     fecha: document.getElementById('rev-fecha').value,
+    fecha_vencimiento: document.getElementById('rev-vencimiento').value || null,
     numero_factura: document.getElementById('rev-nro-factura').value.trim(),
     numero_remito: document.getElementById('rev-nro-remito').value.trim(),
     observaciones: document.getElementById('rev-observaciones').value.trim(),
@@ -2325,7 +2393,48 @@ document.getElementById('btn-nav-stock').onclick = async () => {
   // Contar stock lo pueden hacer todos los roles (admin, encargado y cocina): queda anotado quién contó cada cosa
   document.getElementById('btn-stock-contar').classList.remove('oculto');
   mostrarPantalla('stock');
+  cargarRepetidosStock();
 };
+
+// Alerta de productos repetidos en el stock (todos la ven; solo el admin puede unirlos)
+async function cargarRepetidosStock() {
+  const cont = document.getElementById('stock-repetidos');
+  cont.innerHTML = '';
+  try {
+    const { data, error } = await sb.rpc('stock_posibles_repetidos');
+    if (error || !data || !data.length) return;
+    const esAdmin = USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin';
+    const cantTxt = (p) => `${fmtCant(p.cantidad)} ${p.unidad === 'kg' ? 'kg' : (p.unidad === 'unidad' ? 'u' : '')}`;
+    cont.innerHTML = `<details class="grupo-stock" open style="border-color:var(--rojo)"><summary><span>⚠️ Posibles productos repetidos <span class="grupo-cant">(${data.length})</span></span></summary>
+      <div class="grupo-stock-body"><div class="aviso" style="margin-top:0">Estos productos tienen casi el mismo nombre. Si son el mismo, hay que dejar uno solo (si no, el stock y las recetas se parten en dos).${esAdmin ? '' : ' Avisale a Lautaro para unirlos.'}</div>` +
+      data.map((p, i) => `<div class="lista-item" style="display:block" data-i="${i}">
+        <div class="nombre">${escaparHtml(p.a.nombre)} <span class="sub">(hay ${cantTxt(p.a)})</span></div>
+        <div class="nombre">${escaparHtml(p.b.nombre)} <span class="sub">(hay ${cantTxt(p.b)})</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          ${esAdmin ? `<button type="button" class="secundario rep-unir-a" style="width:auto;padding:6px 10px;margin:0">Dejar "${escaparHtml(p.a.nombre.slice(0, 22))}"</button>
+          <button type="button" class="secundario rep-unir-b" style="width:auto;padding:6px 10px;margin:0">Dejar "${escaparHtml(p.b.nombre.slice(0, 22))}"</button>` : ''}
+          ${USUARIO_ACTUAL && ['admin', 'encargado'].includes(USUARIO_ACTUAL.rol) ? '<button type="button" class="secundario rep-no" style="width:auto;padding:6px 10px;margin:0">No son el mismo</button>' : ''}
+        </div></div>`).join('') + '</div></details>';
+    const unir = async (par, queda, se) => {
+      if (!confirm(`¿Unir "${queda.nombre}" con "${se.nombre}"? Queda "${queda.nombre}" y todo lo que usaba el otro (recetas, facturas, ventas) pasa a este.`)) return;
+      const sumar = confirm(`¿Sumo las cantidades de los dos (${cantTxt(queda)} + ${cantTxt(se)})?\n\nAceptar = sumar.\nCancelar = quedarse solo con la cantidad de "${queda.nombre}" (${cantTxt(queda)}).`);
+      const { error: e } = await sb.rpc('stock_unir_productos', { p_conservar: queda.id, p_quitar: se.id, p_sumar: sumar });
+      if (e) { alert(e.message); return; }
+      document.getElementById('btn-nav-stock').onclick();
+    };
+    cont.querySelectorAll('[data-i]').forEach(fila => {
+      const p = data[Number(fila.dataset.i)];
+      const a = fila.querySelector('.rep-unir-a'), b = fila.querySelector('.rep-unir-b'), no = fila.querySelector('.rep-no');
+      if (a) a.onclick = () => unir(p, p.a, p.b);
+      if (b) b.onclick = () => unir(p, p.b, p.a);
+      if (no) no.onclick = async () => {
+        const { error: e } = await sb.rpc('stock_repetidos_descartar', { p_a: p.a.id, p_b: p.b.id });
+        if (e) { alert(e.message); return; }
+        cargarRepetidosStock();
+      };
+    });
+  } catch (e) { /* si todavía no está la función, no se muestra nada */ }
+}
 
 document.getElementById('stock-buscador').addEventListener('input', (e) => {
   renderStockLista(e.target.value);
@@ -2844,6 +2953,16 @@ document.getElementById('btn-prod-guardar-lote').onclick = async () => {
   if (!(cant > 0)) { err.textContent = 'Poné cuánto se elaboró.'; return; }
   if (merma < 0 || merma > cant) { err.textContent = 'La merma no puede ser mayor a lo elaborado.'; return; }
   if (merma > 0 && !motivo.trim()) { err.textContent = 'Poné el motivo de la merma.'; return; }
+  // Cantidades que parecen un error (ej. gramos cargados como kilos): se frenan o se pide confirmar
+  const unidadLote = document.getElementById('prod-lote-unidad-sel').value;
+  if (unidadLote !== 'unidad') {
+    const kgEq = unidadLote === 'gr' ? cant / 1000 : cant;
+    const txtCant = `${cant.toLocaleString('es-AR')} ${unidadLote === 'gr' ? 'gramos' : 'kilos'}`;
+    if (kgEq > 100) { err.textContent = `Pusiste ${txtCant}: es demasiado para un lote. ¿Eran gramos? Cambiá la unidad a "Gramos" o corregí el número.`; return; }
+    const prevMax = Math.max(0, ...PROD_LOTES.filter(l => l.item_id === itemId && l.id !== PROD_EDIT_ID).map(l => Number(l.cantidad_producida) || 0));
+    if (kgEq > 30 && !confirm(`Vas a cargar ${txtCant}. ¿Es correcto?\n\nSi eran gramos, tocá Cancelar y cambiá la unidad a "Gramos".`)) return;
+    if (kgEq > 3 && prevMax > 0 && kgEq > prevMax * 10 && !confirm(`Vas a cargar ${txtCant}, que es más de 10 veces el lote anterior (${prevMax.toLocaleString('es-AR')} kg). ¿Es correcto?\n\nSi eran gramos, tocá Cancelar y cambiá la unidad a "Gramos".`)) return;
+  } else if (cant > 300 && !confirm(`Vas a cargar ${cant.toLocaleString('es-AR')} unidades. ¿Es correcto?`)) return;
   // Si ese producto ya tiene lotes activos, primero se pregunta qué pasó con ellos (se terminó, se tiró, sigue)
   if (!PROD_EDIT_ID && itemId !== '__nuevo__' && !PROD_PREVIOS_OK) {
     const previos = PROD_LOTES.filter(l => l.item_id === itemId);
@@ -3413,6 +3532,23 @@ document.getElementById('btn-contar-guardar').onclick = async () => {
   const f = document.getElementById('contar-fecha').value;
   const cuando = f ? new Date(f) : new Date();
   if (isNaN(cuando) || cuando > new Date()) { res.innerHTML = '<div class="estado-box estado-error">Revisá la fecha: no puede ser futura.</div>'; return; }
+  // Cantidades que parecen un error (ej. gramos puestos como kilos): se frenan o se pide confirmar
+  const duros = [], dudosos = [];
+  items.forEach(it => {
+    const s = CONTAR_DATA.find(x => x.insumo_id === it.insumo_id);
+    if (!s) return;
+    const nombre = [s.insumos?.marca, s.insumos?.nombre].filter(Boolean).join(' ');
+    const hay = Math.max(Number(s.cantidad_actual) || 0, 0);
+    const u = unidadTxtStock(s) || 'u';
+    const linea = `${nombre}: pusiste ${it.cantidad.toLocaleString('es-AR')} ${u} (en la app hay ${fmtCant(hay)} ${u})`;
+    if (s.unidad === 'kg' && it.cantidad > 150) duros.push(linea);
+    else if (s.unidad === 'kg' ? (it.cantidad > 5 && it.cantidad > hay * 10) : (it.cantidad > 100 && it.cantidad > Math.max(hay * 10, 50))) dudosos.push(linea);
+  });
+  if (duros.length) {
+    res.innerHTML = `<div class="estado-box estado-error">⚠️ Estas cantidades no pueden ser (¿están en gramos y van en kilos?). Corregilas para guardar:<br>${duros.map(escaparHtml).join('<br>')}</div>`;
+    return;
+  }
+  if (dudosos.length && !confirm(`Revisá estas cantidades, parecen muy altas:\n\n${dudosos.slice(0, 8).join('\n')}${dudosos.length > 8 ? '\n...' : ''}\n\nSi son correctas, tocá Aceptar. Si no, Cancelar y corregilas (los kilos se escriben con coma: 1,5 = un kilo y medio).`)) return;
   const btn = document.getElementById('btn-contar-guardar');
   btn.disabled = true;
   const { data, error } = await sb.rpc('contar_stock', { p_items: items, p_contado_en: cuando.toISOString() });
@@ -4973,10 +5109,10 @@ async function histAbrirDetalle(i, det, btn) {
   if (det.dataset.listo) return;
   det.innerHTML = 'Cargando...';
   let html = '';
-  if (g.filas.length > 1) {
-    html += '<div class="sub" style="margin-bottom:4px">Cómo se reparte en el estado de resultados</div>' +
-      g.filas.map(f => `<div class="desglose-fila"><span>${escaparHtml(f.concepto)}</span><span>${formatoPesos(f.monto)}</span></div>`).join('');
-  }
+  html += `<div class="sub" style="margin-bottom:4px">${g.filas.length > 1 ? 'Cómo se reparte en el estado de resultados' : 'Movimiento'}</div>` +
+    g.filas.map(f => `<div class="desglose-fila"><span>${escaparHtml(f.concepto)}<br><span class="sub">${escaparHtml(ETIQUETA_FORMA[f.forma] || f.forma || '')} · ${f.estado_pago === 'pendiente' ? 'pendiente de pago' : 'pagado'}</span></span>
+        <span>${formatoPesos(f.monto)} <button type="button" class="secundario btn-ie-editar" data-fid="${f.id}" style="width:auto;padding:2px 8px;margin:0 0 0 6px;font-size:12px">Editar</button></span></div>
+      <div class="ie-edit oculto" data-fid="${f.id}"></div>`).join('');
   const f0 = g.filas[0];
   const extra = [f0.medio_pago ? 'Medio de pago: ' + f0.medio_pago : '', f0.fecha_pago ? 'Pagado el ' + histFecha(f0.fecha_pago) : '', f0.observaciones || ''].filter(Boolean);
   if (extra.length) html += `<div class="sub" style="margin:6px 0">${extra.map(escaparHtml).join(' · ')}</div>`;
@@ -4998,6 +5134,74 @@ async function histAbrirDetalle(i, det, btn) {
   }
   det.innerHTML = html;
   det.dataset.listo = '1';
+  det.querySelectorAll('.btn-ie-editar').forEach(b => {
+    b.onclick = () => abrirEditorEgreso(det.querySelector(`.ie-edit[data-fid="${b.dataset.fid}"]`), g.filas.find(f => f.id === b.dataset.fid));
+  });
+}
+
+// ----- editar un egreso ya cargado (admin y encargados): concepto, forma de pago, monto, fecha, proveedor y número de factura.
+// Si es una deuda con el calendario, el calendario se actualiza solo (lo hace la base).
+function abrirEditorEgreso(cont, f) {
+  if (!cont || !f) return;
+  if (!cont.classList.contains('oculto')) { cont.classList.add('oculto'); cont.innerHTML = ''; return; }
+  const conceptos = CONCEPTOS_EGRESO.slice();
+  if (!conceptos.includes(f.concepto)) conceptos.unshift(f.concepto);
+  const formas = [['deuda_proveedores', 'A pagar (deuda con el proveedor)'], ['egreso_efectivo', 'Pagado en efectivo'], ['egreso_banco', 'Pagado por banco / transferencia'], ['otras_deudas', 'Otra deuda'], ['otros_ingresos', 'Otros ingresos']];
+  const prov = f.proveedores?.nombre || '';
+  cont.classList.remove('oculto');
+  cont.innerHTML = `<div class="card" style="margin:6px 0">
+    <label style="margin-top:0">Concepto</label>
+    <select class="ed-concepto">${conceptos.map(c => `<option value="${escaparHtml(c)}"${c === f.concepto ? ' selected' : ''}>${escaparHtml(c)}</option>`).join('')}<option value="__otro__">➕ Otro concepto (escribirlo)...</option></select>
+    <input type="text" class="ed-concepto-otro oculto" placeholder="Escribí el concepto nuevo" style="margin-top:6px">
+    <label>Forma de pago</label>
+    <select class="ed-forma">${formas.map(([v, t]) => `<option value="${v}"${v === f.forma ? ' selected' : ''}>${t}</option>`).join('')}</select>
+    <div class="ed-estado-wrap"><label>Estado de la deuda</label>
+      <select class="ed-estado"><option value="pendiente"${f.estado_pago === 'pendiente' ? ' selected' : ''}>Pendiente de pago</option><option value="pagado"${f.estado_pago === 'pagado' ? ' selected' : ''}>Pagada</option></select></div>
+    <div class="fila2">
+      <div><label>Monto</label><input type="number" step="0.01" class="ed-monto" value="${Number(f.monto)}"></div>
+      <div><label>Fecha</label><input type="date" class="ed-fecha" value="${f.fecha}"></div>
+    </div>
+    <label>Proveedor</label>
+    <input type="text" class="ed-prov" list="ie-proveedores-lista" value="${escaparHtml(prov)}" placeholder="(sin proveedor)" autocomplete="off">
+    <label>N° de factura</label>
+    <input type="text" class="ed-factura" value="${escaparHtml(f.factura_numero || '')}">
+    <div class="ed-res"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button type="button" class="big ed-guardar" style="margin:0">Guardar cambios</button>
+      <button type="button" class="secundario ed-cancelar" style="margin:0">Cancelar</button></div></div>`;
+  const selC = cont.querySelector('.ed-concepto'), selF = cont.querySelector('.ed-forma');
+  const ajustar = () => {
+    cont.querySelector('.ed-concepto-otro').classList.toggle('oculto', selC.value !== '__otro__');
+    cont.querySelector('.ed-estado-wrap').classList.toggle('oculto', selF.value !== 'deuda_proveedores');
+  };
+  selC.onchange = ajustar; selF.onchange = ajustar; ajustar();
+  cont.querySelector('.ed-cancelar').onclick = () => { cont.classList.add('oculto'); cont.innerHTML = ''; };
+  cont.querySelector('.ed-guardar').onclick = async () => {
+    const res = cont.querySelector('.ed-res');
+    const concepto = selC.value === '__otro__' ? cont.querySelector('.ed-concepto-otro').value.trim().toUpperCase() : selC.value;
+    const monto = Number(cont.querySelector('.ed-monto').value), fecha = cont.querySelector('.ed-fecha').value, forma = selF.value;
+    if (!concepto) { res.innerHTML = '<div class="estado-box estado-error">Elegí o escribí el concepto.</div>'; return; }
+    if (!(monto > 0) && f.forma !== 'deuda_proveedores') { res.innerHTML = '<div class="estado-box estado-error">Poné el monto.</div>'; return; }
+    if (!fecha) { res.innerHTML = '<div class="estado-box estado-error">Poné la fecha.</div>'; return; }
+    const nombreProv = cont.querySelector('.ed-prov').value.trim();
+    let proveedor_id = null;
+    if (nombreProv) {
+      const p = PROVEEDORES_PLAZO.find(x => normalizarTexto(x.nombre) === normalizarTexto(nombreProv));
+      if (!p) { res.innerHTML = '<div class="estado-box estado-error">Ese proveedor no está en la lista. Elegilo de las sugerencias.</div>'; return; }
+      proveedor_id = p.id;
+    }
+    const estado = forma === 'deuda_proveedores' ? cont.querySelector('.ed-estado').value : (forma === 'otros_ingresos' ? f.estado_pago : 'pagado');
+    const cambios = {
+      concepto, forma, monto, fecha, proveedor_id, factura_numero: cont.querySelector('.ed-factura').value.trim() || null, estado_pago: estado,
+      medio_pago: forma === 'egreso_efectivo' ? 'efectivo' : (forma === 'egreso_banco' ? 'banco' : f.medio_pago),
+      fecha_pago: estado === 'pagado' ? (f.fecha_pago || fecha) : null
+    };
+    if (!confirm('¿Guardar los cambios en este movimiento?' + (f.comprobante_id ? '\n\nSi es una factura a pagar, el total del calendario se actualiza solo.' : ''))) return;
+    cont.querySelector('.ed-guardar').disabled = true;
+    const { error } = await sb.from('ingresos_egresos').update(cambios).eq('id', f.id);
+    if (error) { cont.querySelector('.ed-guardar').disabled = false; res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+    await cargarListaIngresosEgresos();
+  };
 }
 
 async function cargarListaIngresosEgresos() {

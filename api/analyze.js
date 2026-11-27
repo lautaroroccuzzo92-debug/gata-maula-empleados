@@ -23,6 +23,7 @@ Reglas importantes (Argentina):
 - Si el documento tiene datos de AFIP/ARCA (CUIT del emisor, CAE, "Factura A/B/C"), es tipo "FACTURA" y el número de comprobante va en "numero_factura".
 - Si el documento es un remito u orden de carga (sin CAE/CUIT de AFIP, solo detalle de mercadería entregada), es tipo "REMITO" y el número va en "numero_remito".
 - Fecha en formato YYYY-MM-DD.
+- "fecha_vencimiento": si el documento imprime una fecha de vencimiento de pago (típico de las facturas de servicios como la luz), devolvela en YYYY-MM-DD; si hay varios vencimientos, usá el primero. Si no hay, null.
 - Para cada línea de producto, separá "marca" (marca comercial, ej: "Grasetto", "Zecor") de "descripcion" (el producto en sí, ej: "Mortadela", "Bondiola ahumada"). Si no podés distinguir marca, dejá "marca" vacío y poné todo en "descripcion".
 - "categoria" es una categoría comercial general del producto. Usá una de estas si aplica: "FIAMBRES Y QUESOS", "VERMUT", "COCINA", "INSUMOS DE LIMPIEZA", "PAN", "DESCARTABLES", "VERDULERÍA", "COMIDA DE PERSONAL". Si ninguna aplica, usá "OTROS".
 - "kg_litros" es la cantidad en kilogramos o litros si el documento lo especifica así; si el producto se vende por unidad (ej: botellas, cajones) dejá "kg_litros" en null y completá "unidades".
@@ -38,6 +39,7 @@ Formato de salida exacto:
   "tipo": "FACTURA" | "REMITO",
   "proveedor": "string",
   "fecha": "YYYY-MM-DD",
+  "fecha_vencimiento": "YYYY-MM-DD o null",
   "numero_factura": "string o null",
   "numero_remito": "string o null",
   "total_factura": number o null,
