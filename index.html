@@ -5168,7 +5168,8 @@ function abrirEditorEgreso(cont, f) {
     <div class="ed-res"></div>
     <div style="display:flex;gap:8px;margin-top:8px">
       <button type="button" class="big ed-guardar" style="margin:0">Guardar cambios</button>
-      <button type="button" class="secundario ed-cancelar" style="margin:0">Cancelar</button></div></div>`;
+      <button type="button" class="secundario ed-cancelar" style="margin:0">Cancelar</button></div>
+    ${USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin' ? '<button type="button" class="secundario ed-eliminar" style="margin:10px 0 0;color:#b3262d">🗑 Eliminar este movimiento</button>' : ''}</div>`;
   const selC = cont.querySelector('.ed-concepto'), selF = cont.querySelector('.ed-forma');
   const ajustar = () => {
     cont.querySelector('.ed-concepto-otro').classList.toggle('oculto', selC.value !== '__otro__');
@@ -5176,6 +5177,15 @@ function abrirEditorEgreso(cont, f) {
   };
   selC.onchange = ajustar; selF.onchange = ajustar; ajustar();
   cont.querySelector('.ed-cancelar').onclick = () => { cont.classList.add('oculto'); cont.innerHTML = ''; };
+  const btnEliminar = cont.querySelector('.ed-eliminar');
+  if (btnEliminar) btnEliminar.onclick = async () => {
+    const res = cont.querySelector('.ed-res');
+    if (!confirm(`¿Eliminar este movimiento?\n\n${f.concepto} · ${formatoPesos(f.monto)} · ${histFecha(f.fecha)}${prov ? ' · ' + prov : ''}\n\nQueda guardada una copia por si hay que recuperarlo. Si es parte de una factura a pagar, el total del calendario se ajusta solo.`)) return;
+    btnEliminar.disabled = true;
+    const { error } = await sb.rpc('egreso_eliminar', { p_id: f.id, p_motivo: 'Eliminado a mano desde el historial' });
+    if (error) { btnEliminar.disabled = false; res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+    await cargarListaIngresosEgresos();
+  };
   cont.querySelector('.ed-guardar').onclick = async () => {
     const res = cont.querySelector('.ed-res');
     const concepto = selC.value === '__otro__' ? cont.querySelector('.ed-concepto-otro').value.trim().toUpperCase() : selC.value;
