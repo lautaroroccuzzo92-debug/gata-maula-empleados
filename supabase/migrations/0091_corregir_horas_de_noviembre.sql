@@ -4,7 +4,8 @@
 --   * Manu 4/11: el turno de la manana termina 15:47. Manu 7/11: termina 17:43. Manu 10/11 (feriado): entra 20:05.
 --   * Rocio 10/11 (feriado): un solo turno de 10:30 a 15:08. Lucas 25/11: entra 10:30.
 --   * Manu 20/11: se borra el turno que estaba cargado dos veces. Se borra el turno vacio de Rocio del 28/11.
---   * Alex y Ulises: empleados casuales, $5.000 la hora; se cargan sus 6 turnos de noviembre.
+--   * Facu 7/11: el turno del mediodia termina a las 13:21. Rocio 13/11: ficho la salida a las 01:37.
+--   * Alex y Ulises (casuales) NO se cargan en Sueldos: se les paga en el dia y el pago se anota como gasto de personal en Egresos.
 --   (Lucas y Rocio del 26/11 ya estaban bien en la app: el error estaba en la planilla.)
 -- ANTES de correrla: bajar una copia de seguridad (Ajustes > Copia de seguridad).
 -- Correr UNA vez en el SQL Editor y mandar el resultado. Es seguro correrlo mas de una vez.
@@ -40,27 +41,12 @@ $$;
 do $$
 declare n int; v uuid; r record;
 begin
-  -- ------------------------------------------------------------ Alex y Ulises: casuales a $5.000 la hora
-  insert into public.empleados (nombre, casual) select 'Alex', true where not exists (select 1 from public.empleados where lower(nombre) = 'alex');
-  insert into public.empleados (nombre, casual) select 'Ulises', true where not exists (select 1 from public.empleados where lower(nombre) = 'ulises');
-  update public.empleados set casual = true where lower(nombre) in ('alex', 'ulises') and not casual;
-  insert into public.empleado_tarifas (empleado_id, desde, valor_hora)
-    select e.id, date '2026-11-01', 5000 from public.empleados e
-     where lower(e.nombre) in ('alex', 'ulises') and not exists (select 1 from public.empleado_tarifas t where t.empleado_id = e.id);
-  insert into _res91 (seccion, detalle) values ('CASUALES', 'Alex y Ulises dados de alta como casuales ($5.000 la hora, si no tenian otra tarifa)');
-
   -- ------------------------------------------------------------ turnos que faltaban
   for r in select * from (values
       ('Basti',  date '2026-11-03', time '17:30', time '00:33'),
       ('Manu',   date '2026-11-03', time '17:32', time '00:33'),
       ('Rocío',  date '2026-11-03', time '10:58', time '15:31'),
-      ('Rocío',  date '2026-11-03', time '19:25', time '00:33'),
-      ('Alex',   date '2026-11-05', time '19:40', time '00:20'),
-      ('Alex',   date '2026-11-12', time '19:35', time '23:50'),
-      ('Alex',   date '2026-11-18', time '20:08', time '23:30'),
-      ('Alex',   date '2026-11-20', time '20:08', time '00:36'),
-      ('Alex',   date '2026-11-27', time '19:40', time '00:10'),
-      ('Ulises', date '2026-11-29', time '18:28', time '22:48')
+      ('Rocío',  date '2026-11-03', time '19:25', time '00:33')
     ) as t(quien, dia, ent, sal)
   loop
     insert into _res91 (seccion, detalle) values ('TURNO NUEVO', r.quien || ' ' || to_char(r.dia, 'DD/MM') || ' ' || to_char(r.ent, 'HH24:MI') || ' a ' || to_char(r.sal, 'HH24:MI') || ': ' || pg_temp._turno(r.quien, r.dia, r.ent, r.sal));
@@ -91,6 +77,8 @@ begin
     ('TURNO CORREGIDO', 'Manu 07/11 salida 19:55 -> 17:43: ' || pg_temp._cambiar('Manu', date '2026-11-07', time '12:03', time '19:55', time '12:03', time '17:43')),
     ('TURNO CORREGIDO', 'Lucas 25/11 entrada 12:20 -> 10:30: ' || pg_temp._cambiar('Lucas', date '2026-11-25', time '12:20', time '16:01', time '10:30', time '16:01')),
     ('TURNO CORREGIDO', 'Manu 10/11 (feriado) entrada 20:26 -> 20:05: ' || pg_temp._cambiar('Manu', date '2026-11-10', time '20:26', time '22:47', time '20:05', time '22:47')),
+    ('TURNO CORREGIDO', 'Facu 07/11 salida 12:56 -> 13:21: ' || pg_temp._cambiar('Facu', date '2026-11-07', time '12:05', time '12:56', time '12:05', time '13:21')),
+    ('TURNO CORREGIDO', 'Rocio 13/11 salida 01:57 -> 01:37: ' || pg_temp._cambiar('Rocío', date '2026-11-13', time '17:28', time '01:57', time '17:28', time '01:37')),
     ('TURNO CORREGIDO', 'Rocio 10/11 (feriado) primer tramo -> 10:30 a 15:08: ' || pg_temp._cambiar('Rocío', date '2026-11-10', time '10:26', time '11:33', time '10:30', time '15:08'));
 
   -- Rocio 10/11: el segundo tramo (11:33-15:08) ya quedo incluido en el turno de 10:30 a 15:08
