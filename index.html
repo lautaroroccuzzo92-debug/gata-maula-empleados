@@ -5148,6 +5148,8 @@ function abrirEditorEgreso(cont, f) {
   if (!conceptos.includes(f.concepto)) conceptos.unshift(f.concepto);
   const formas = [['deuda_proveedores', 'A pagar (deuda con el proveedor)'], ['egreso_efectivo', 'Pagado en efectivo'], ['egreso_banco', 'Pagado por banco / transferencia'], ['otras_deudas', 'Otra deuda'], ['otros_ingresos', 'Otros ingresos']];
   const prov = f.proveedores?.nombre || '';
+  // la lista de proveedores (sugerencias y validación) puede no estar cargada si se entra directo al historial
+  if (!PROVEEDORES_PLAZO.length) cargarProveedoresPlazo();
   cont.classList.remove('oculto');
   cont.innerHTML = `<div class="card" style="margin:6px 0">
     <label style="margin-top:0">Concepto</label>
@@ -5195,7 +5197,10 @@ function abrirEditorEgreso(cont, f) {
     if (!fecha) { res.innerHTML = '<div class="estado-box estado-error">Poné la fecha.</div>'; return; }
     const nombreProv = cont.querySelector('.ed-prov').value.trim();
     let proveedor_id = null;
-    if (nombreProv) {
+    if (nombreProv && f.proveedor_id && normalizarTexto(nombreProv) === normalizarTexto(prov)) {
+      proveedor_id = f.proveedor_id;   // no se cambió el proveedor: se deja el mismo
+    } else if (nombreProv) {
+      if (!PROVEEDORES_PLAZO.length) await cargarProveedoresPlazo();
       const p = PROVEEDORES_PLAZO.find(x => normalizarTexto(x.nombre) === normalizarTexto(nombreProv));
       if (!p) { res.innerHTML = '<div class="estado-box estado-error">Ese proveedor no está en la lista. Elegilo de las sugerencias.</div>'; return; }
       proveedor_id = p.id;
@@ -5210,6 +5215,13 @@ function abrirEditorEgreso(cont, f) {
     cont.querySelector('.ed-guardar').disabled = true;
     const { error } = await sb.from('ingresos_egresos').update(cambios).eq('id', f.id);
     if (error) { cont.querySelector('.ed-guardar').disabled = false; res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+    // si es parte de una factura a pagar, el renglón del calendario muestra los conceptos actualizados
+    if (f.comprobante_id && concepto !== f.concepto) {
+      const { data: filas } = await sb.from('ingresos_egresos').select('concepto').eq('comprobante_id', f.comprobante_id);
+      if (filas && filas.length) {
+        await sb.from('calendario_pagos').update({ concepto: [...new Set(filas.map(x => x.concepto))].join(' + ').slice(0, 150) }).eq('comprobante_id', f.comprobante_id).eq('pagado', false);
+      }
+    }
     await cargarListaIngresosEgresos();
   };
 }
