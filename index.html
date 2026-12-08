@@ -2155,6 +2155,14 @@ document.getElementById('btn-confirmar').onclick = async () => {
     productos
   };
 
+  // ¿Esta factura o remito ya está cargada?
+  const idProv = await idProveedorPorNombre(payload.proveedor);
+  if (idProv) {
+    const totalFact = payload.total_factura > 0 ? payload.total_factura : productos.reduce((a, p) => a + (Number(p.total) || 0), 0);
+    const repetida = await buscarCargaRepetida({ proveedor_id: idProv, fecha: payload.fecha, total: totalFact, numero: payload.numero_factura || payload.numero_remito });
+    if (repetida && !confirm(textoCargaRepetida(repetida))) return;
+  }
+
   mostrarPantalla('cargando');
   document.getElementById('texto-cargando').textContent = 'Guardando...';
 
@@ -5335,6 +5343,55 @@ function actualizarAvisoVencimiento() {
   document.getElementById(id).addEventListener('change', actualizarAvisoVencimiento);
 });
 
+// ----- Para no cargar dos veces lo mismo: antes de guardar se busca una carga igual y, si la hay, se pide confirmación
+// Devuelve { fecha, total, numero, proveedor, cargada } de la carga igual, o null.
+async function buscarCargaRepetida({ proveedor_id, fecha, total, numero, concepto, formas }) {
+  try {
+    const campos = 'id,fecha,monto,concepto,forma,factura_numero,remito_numero,comprobante_id,created_at,proveedores(nombre)';
+    const base = () => {
+      let q = sb.from('ingresos_egresos').select(campos);
+      if (formas) q = q.in('forma', formas);
+      else q = q.neq('concepto', 'PAGO DEUDA PROVEEDORES');
+      return q;
+    };
+    const armar = (filas, suma) => ({
+      fecha: filas[0].fecha, total: suma, numero: filas[0].factura_numero || filas[0].remito_numero || '',
+      proveedor: filas[0].proveedores?.nombre || '', cargada: filas[0].created_at
+    });
+    const sumar = (filas) => filas.reduce((a, f) => a + (Number(f.monto) || 0), 0);
+    // 1) mismo número de comprobante del mismo proveedor
+    if (proveedor_id && numero) {
+      for (const col of ['factura_numero', 'remito_numero']) {
+        const { data } = await base().eq('proveedor_id', proveedor_id).eq(col, numero).limit(20);
+        if (data && data.length) return armar(data, sumar(data));
+      }
+    }
+    // 2) mismo proveedor, fecha y total (una factura puede estar repartida en varios conceptos)
+    let q = base().eq('fecha', fecha);
+    q = proveedor_id ? q.eq('proveedor_id', proveedor_id) : q.is('proveedor_id', null).eq('concepto', concepto || '');
+    const { data } = await q.limit(200);
+    const grupos = {};
+    (data || []).forEach(f => { const k = f.comprobante_id || f.id; (grupos[k] = grupos[k] || []).push(f); });
+    const igual = Object.values(grupos).find(g => Math.abs(sumar(g) - total) < 1);
+    return igual ? armar(igual, sumar(igual)) : null;
+  } catch (e) { return null; }   // si la búsqueda falla, no se frena la carga
+}
+function textoCargaRepetida(r) {
+  const cuando = r.cargada ? new Date(r.cargada).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }).replace(',', '') : '';
+  return `⚠️ YA HAY UNA CARGA IGUAL:\n\n${r.proveedor || 'Sin proveedor'} · ${formatoPesos(r.total)} · fecha ${histFecha(r.fecha)}${r.numero ? ' · N° ' + r.numero : ''}${cuando ? '\nCargada el ' + cuando : ''}\n\nSi la guardás va a quedar repetida.\n\nAceptar = guardarla igual (es otra compra distinta)\nCancelar = no guardarla`;
+}
+// Id del proveedor por su nombre (o por un nombre anterior ya unificado)
+async function idProveedorPorNombre(nombre) {
+  const n = (nombre || '').trim();
+  if (!n) return null;
+  try {
+    const { data: alias } = await sb.from('proveedor_alias').select('proveedor_id').eq('alias', n.toLowerCase()).maybeSingle();
+    if (alias) return alias.proveedor_id;
+    const { data } = await sb.from('proveedores').select('id').ilike('nombre', n).limit(1);
+    return data && data.length ? data[0].id : null;
+  } catch (e) { return null; }
+}
+
 document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
   const concepto = document.getElementById('ie-concepto').value.trim();
   const monto = Number(document.getElementById('ie-monto').value || 0);
@@ -5371,6 +5428,11 @@ document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
     usuario_id: USUARIO_ACTUAL.id,
     observaciones: document.getElementById('ie-observaciones').value.trim() || null
   };
+  const repetida = await buscarCargaRepetida({
+    proveedor_id: proveedorId, fecha, total: monto, numero: registro.factura_numero || registro.remito_numero, concepto,
+    formas: esDeuda ? ['deuda_proveedores'] : (forma === 'otros_ingresos' ? ['otros_ingresos'] : ['egreso_efectivo', 'egreso_banco', 'otras_deudas'])
+  });
+  if (repetida && !confirm(textoCargaRepetida(repetida))) return;
   const { error } = await sb.from('ingresos_egresos').insert(registro);
   if (error) { alert('Error al guardar: ' + error.message); return; }
   document.getElementById('ingreso-egreso-form').classList.add('oculto');
@@ -6161,6 +6223,11 @@ document.getElementById('btn-cal-confirmar').onclick = async () => {
       nro_factura: document.getElementById('cal-ed-nro').value.trim() || null,
       nota: document.getElementById('cal-ed-nota').value.trim() || null
     };
+    // pago nuevo agregado a mano: avisar si ya hay uno pendiente igual
+    if (modo !== 'editar') {
+      const igual = (CALENDARIO || []).find(c => !c.pagado && Math.abs(Number(c.total) - total) < 1 && normalizarTexto(c.proveedor_texto) === normalizarTexto(prov));
+      if (igual && !confirm(`⚠️ YA HAY UN PAGO PENDIENTE IGUAL:\n\n${igual.proveedor_texto} · ${formatoPesos(igual.total)} · vence ${histFecha(igual.fecha_vencimiento)}\n\nAceptar = agregarlo igual (es otro pago)\nCancelar = no agregarlo`)) return;
+    }
     const { error } = modo === 'editar'
       ? await sb.from('calendario_pagos').update(campos).eq('id', calendarioEditandoId)
       : await sb.from('calendario_pagos').insert({ ...campos, origen: 'app' });
@@ -6699,6 +6766,19 @@ document.getElementById('btn-feriado-agregar').onclick = async () => {
 };
 document.getElementById('btn-nav-sueldos').onclick = abrirSueldos;
 document.getElementById('btn-volver-sueldos').onclick = () => irAHome();
+
+// ---------- Un solo envío por vez ----------
+// Mientras se está guardando, el botón queda deshabilitado: un doble toque no carga dos veces lo mismo.
+['btn-guardar-ingreso-egreso', 'btn-confirmar', 'btn-cal-confirmar', 'btn-guardar-desperdicio'].forEach(id => {
+  const boton = document.getElementById(id);
+  const guardar = boton && boton.onclick;
+  if (!guardar) return;
+  boton.onclick = async (ev) => {
+    if (boton.disabled) return;
+    boton.disabled = true;
+    try { await guardar.call(boton, ev); } finally { boton.disabled = false; }
+  };
+});
 
 // ---------- Init ----------
 (async function init() {
