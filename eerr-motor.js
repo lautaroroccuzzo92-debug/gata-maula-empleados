@@ -24,6 +24,9 @@
   };
 
   // Objetivos que figuran en la columna G del Excel
+  // Lo que descuenta la financiera del QR (columna QR de la caja, no el QR Posnet)
+  var COMISION_QR = 0.08;
+
   var OBJETIVOS = { merc_real: 0.36, costos_var: 0.06, laboral_fin: 0.20, alquiler: 0.04, fijos: 0.06, otros: 0.06, iva: 0.02, resultado: 0.25 };
 
   // d = { caja:{tc,td,tr,qp,mp,efe}, egr:{ 'CONCEPTO NORMALIZADO|forma': monto }, manual:{...}, desperdicios: n|null }
@@ -133,7 +136,15 @@
     titulo('COSTOS VARIABLES');
     var cv = 0;
     ['ARANCELES POR VTA CON TARJETAS', 'GASTOS BANCARIOS', 'IMPUESTO AL DEBITO Y CREDITO', 'COMISION MERCADO PAGO', 'INGRESOS BRUTOS', 'CONTRIBUCION MUNICIPAL'].forEach(function (c) {
-      var v = sumaConcepto(c); cv += v; add('cv_' + c, c, 'linea', v);
+      var v = sumaConcepto(c);
+      if (c === 'COMISION MERCADO PAGO') {
+        // el QR (no el QR Posnet) lo cobra una financiera que descuenta el 8%: la caja anota lo que pago el cliente
+        var comQr = Math.round(mp * COMISION_QR * 100) / 100;
+        v += comQr; cv += v;
+        add('cv_' + c, 'COMISIÓN QR (financiera)', 'linea', v, { nota: comQr ? 'Automático: ' + (COMISION_QR * 100) + '% de lo cobrado por QR' : null });
+        return;
+      }
+      cv += v; add('cv_' + c, c, 'linea', v);
     });
     add('t_cv', 'COSTOS VARIABLES', 'total', cv, { objetivo: OBJETIVOS.costos_var });
 
