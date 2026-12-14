@@ -125,7 +125,8 @@
     add('teorico', 'COSTO TEÓRICO SEGÚN FICHA DE PRODUCTO', 'linea', pctTeo * ventaTotal, { pct: pctTeo, editable: 'costo_teorico_pct', formato: 'pct', falta: faltaTeo, nota: man._teo_nota || null });
     var pctAhorro = faltaTeo ? 0 : P.sin_desp - P.teorico - P.desp;
     add('ahorro', 'POSIBILIDAD DE AHORRO', 'total', pctAhorro * ventaTotal, { pct: pctAhorro, falta: faltaTeo });
-    var utilBruta = ventaTotal - comprada;
+    // Se resta la mercaderia USADA (compras ajustadas por stock), no la comprada: si el stock baja, esa mercaderia tambien costo
+    var utilBruta = ventaTotal - real;
     add('util_bruta', 'UTILIDAD BRUTA', 'resultado', utilBruta);
 
     // ---------- COSTOS VARIABLES ----------
