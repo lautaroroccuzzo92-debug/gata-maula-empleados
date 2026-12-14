@@ -6176,10 +6176,93 @@ document.getElementById('btn-cal-eliminar').onclick = async () => {
   document.getElementById('calendario-form').classList.add('oculto');
   await cargarCalendario();
 };
+// ----- Zecor / Papu: los chicos pagan en efectivo y lo anotan. Antes de "Pagar" desde el calendario, se busca ese pago
+// para no anotarlo dos veces. Devuelve { pagos, fecha, conDescuento } o null.
+async function buscarPagoYaAnotado(items) {
+  const prov = items[0]?.proveedor_id;
+  if (!prov) return null;
+  const total = items.reduce((a, c) => a + Number(c.total), 0);
+  const pct = DESCUENTO_EFECTIVO[prov] || 0;
+  const objetivos = [{ monto: total, conDescuento: false }];
+  if (pct > 0) objetivos.push({ monto: total * (1 - pct / 100), conDescuento: true });
+  const desde = items.map(c => c.fecha_factura).filter(Boolean).sort()[0] || items[0].fecha_vencimiento;
+  try {
+    const { data } = await sb.from('ingresos_egresos').select('id,fecha,monto,forma,concepto,observaciones').eq('proveedor_id', prov)
+      .in('forma', ['egreso_efectivo', 'egreso_banco']).gte('fecha', desde).order('fecha').limit(100);
+    // no cuentan los que anotó el propio botón "Pagar" ni los que ya se usaron para marcar otras boletas
+    const libres = (data || []).filter(p => !/^Pago de .* del \d{4}/.test(p.observaciones || '') && !/concepto que se habia cargado/.test(p.observaciones || ''));
+    const cerca = (suma, obj) => Math.abs(suma - obj) <= 500;   // los chicos redondean
+    for (const o of objetivos) {
+      const uno = libres.find(p => cerca(Number(p.monto), o.monto));
+      if (uno) return { pagos: [uno], fecha: uno.fecha, conDescuento: o.conDescuento };
+    }
+    for (const o of objetivos) {                                // pagado en dos partes (ej. efectivo + banco)
+      for (let i = 0; i < libres.length; i++) {
+        for (let j = i + 1; j < libres.length; j++) {
+          if (cerca(Number(libres[i].monto) + Number(libres[j].monto), o.monto)) return { pagos: [libres[i], libres[j]], fecha: libres[j].fecha, conDescuento: o.conDescuento };
+        }
+      }
+    }
+    return null;
+  } catch (e) { return null; }
+}
+// Marca las boletas como pagadas usando el pago que ya estaba anotado (sin crear otro)
+async function marcarPagadoConAnotado(items, ya) {
+  const medio = ya.pagos[0].forma === 'egreso_banco' ? 'banco' : 'efectivo';
+  const pct = DESCUENTO_EFECTIVO[items[0].proveedor_id] || 0;
+  for (const c of items) {
+    let q = await sb.from('calendario_pagos').update({ pagado: true, fecha_pago: ya.fecha, medio_pago: medio }).eq('id', c.id);
+    if (q.error) return q.error;
+    let concepto = c.concepto;
+    if (c.egreso_id) {
+      const { data: e } = await sb.from('ingresos_egresos').select('concepto').eq('id', c.egreso_id).maybeSingle();
+      if (e) concepto = e.concepto;
+      const cambio = { estado_pago: 'pagado', fecha_pago: ya.fecha };
+      q = c.comprobante_id
+        ? await sb.from('ingresos_egresos').update(cambio).eq('comprobante_id', c.comprobante_id).eq('forma', 'deuda_proveedores')
+        : await sb.from('ingresos_egresos').update(cambio).eq('id', c.egreso_id);
+      if (q.error) return q.error;
+    }
+    if (ya.conDescuento && pct > 0) {   // el descuento por efectivo baja el gasto de la compra, igual que al pagar desde el botón
+      q = await sb.from('ingresos_egresos').insert({
+        fecha: ya.fecha, proveedor_id: c.proveedor_id, concepto, monto: -Math.round(Number(c.total) * pct) / 100, forma: 'deuda_proveedores', estado_pago: 'pagado',
+        medio_pago: 'descuento por pago en efectivo', fecha_pago: ya.fecha, origen: 'manual', usuario_id: USUARIO_ACTUAL.id,
+        observaciones: `Descuento por pago en efectivo (${pct}%) factura ${c.nro_factura || 's/n'}`, lote_importacion: ya.fecha.slice(0, 7), nc_de_factura: c.nro_factura || null
+      });
+      if (q.error) return q.error;
+    }
+  }
+  // el pago de los chicos es el pago de la deuda (no un gasto nuevo)
+  for (const p of ya.pagos) {
+    if (p.concepto !== 'PAGO DEUDA PROVEEDORES') {
+      const q = await sb.from('ingresos_egresos').update({ concepto: 'PAGO DEUDA PROVEEDORES' }).eq('id', p.id);
+      if (q.error) return q.error;
+    }
+  }
+  return null;
+}
+
 document.getElementById('btn-cal-confirmar').onclick = async () => {
   const modo = document.getElementById('cal-modo').value;
   const res = document.getElementById('cal-resultado');
   res.innerHTML = '';
+  if (modo === 'pagar' && document.getElementById('cal-pago-forma').value !== 'ya_pagado') {
+    const ids = calendarioGrupoIds || [calendarioEditandoId];
+    const items = CALENDARIO.filter(c => ids.includes(c.id));
+    const ya = items.length && PROV_SEMANAL[items[0].proveedor_id] ? await buscarPagoYaAnotado(items) : null;
+    if (ya) {
+      const detalle = ya.pagos.map(p => `· ${histFecha(p.fecha)}: ${formatoPesos(p.monto)} (${p.forma === 'egreso_banco' ? 'banco' : 'efectivo'})`).join('\n');
+      if (confirm(`⚠️ YA HAY UN PAGO ANOTADO para estas boletas:\n\n${detalle}\n\n¿Marcarlas como pagadas SIN anotar otro pago? (recomendado)\n\nAceptar = sí, solo marcarlas\nCancelar = no`)) {
+        const error = await marcarPagadoConAnotado(items, ya);
+        if (error) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(error.message)}</div>`; return; }
+        calendarioGrupoIds = null;
+        document.getElementById('calendario-form').classList.add('oculto');
+        await cargarCalendario();
+        return;
+      }
+      if (!confirm('¿Anotar igualmente un pago NUEVO? Va a quedar anotado dos veces.\n\nAceptar = anotarlo igual\nCancelar = no hacer nada')) return;
+    }
+  }
   if (modo === 'pagar' && calendarioGrupoIds) {
     const formaG = document.getElementById('cal-pago-forma').value;
     const fechaG = document.getElementById('cal-pago-fecha').value || null;

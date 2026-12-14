@@ -132,7 +132,12 @@
 
     // ---------- MASA SALARIAL ----------
     titulo('MASA SALARIAL');
-    var personal = sumaConcepto('PERSONAL');
+    // suma "PERSONAL" y todos sus detalles (salon, barra, cocina, limpieza, delivery...), que si no quedaban afuera del resultado
+    var personal = 0;
+    for (var kp in egr) {
+      var partes = kp.split('|');
+      if ((partes[0] === 'PERSONAL' || partes[0].indexOf('PERSONAL ') === 0) && BASE_OD.indexOf(partes[1]) >= 0) personal += n(egr[kp]);
+    }
     var cargas = sumaConcepto('CARGAS SOCIALES - APORTES Y CONTRIB.');
     add('personal', 'PERSONAL', 'linea', personal);
     add('cargas', 'CARGAS SOCIALES - APORTES Y CONTRIB.', 'linea', cargas);
@@ -200,7 +205,7 @@
     add('deuda_prov_gen', 'Deuda con proveedores generada en el mes', 'linea', deudaGen, { sinPct: true });
     add('otras_deudas_gen', 'Otras deudas generadas en el mes', 'linea', otrasDeudasGen, { sinPct: true });
     var resPlata = resFinal + deudaGen + otrasDeudasGen;
-    add('res_plata', 'RESULTADO EN PLATA (sumando la deuda generada)', 'resultado', resPlata, { nota: 'Lo que realmente quedÃ³: el resultado menos lo que se pagÃ³, mÃ¡s lo que se comprÃ³ a crÃ©dito y todavÃ­a no se pagÃ³' });
+    add('res_plata', 'RESULTADO EN PLATA (sumando la deuda generada)', 'resultado', resPlata, { nota: 'Lo que realmente quedó: el resultado menos lo que se pagó, más lo que se compró a crédito y todavía no se pagó' });
 
     titulo('SALDOS AL ÚLTIMO DÍA DEL MES');
     var cajaEfe = efe - suma_todo_efectivo();
