@@ -5634,12 +5634,14 @@ function renderEERR(r, rPrev, modo, valor) {
       const malo = (l.key === 'resultado') ? (l.pct < l.objetivo) : (l.pct > l.objetivo);
       clasePct = malo ? 'bajo-minimo' : 'eerr-ok';
     }
-    const valor = l.formato === 'pct' ? '' : fmtPesosEntero(l.valor);
+    // si falta el dato, se dice que falta en vez de mostrar un numero que no significa nada
+    const valor = l.falta ? '<span class="eerr-nota">sin dato</span>' : (l.formato === 'pct' ? '' : fmtPesosEntero(l.valor));
+    const nota = l.falta || l.nota;
     html += `<tr class="eerr-${l.tipo}">
-      <td>${l.label}${l.nota ? `<div class="eerr-nota">${l.nota}</div>` : ''}${l.objetivo !== null ? `<div class="eerr-nota">objetivo ${pctTxt(l.objetivo)}</div>` : ''}</td>
+      <td>${l.label}${nota ? `<div class="eerr-nota">${nota}</div>` : ''}${l.objetivo !== null ? `<div class="eerr-nota">objetivo ${pctTxt(l.objetivo)}</div>` : ''}</td>
       <td class="num">${valor}</td>
-      <td class="num ${clasePct}">${pctTxt(l.pct)}</td>
-      ${rPrev ? `<td class="num eerr-prev">${prev && prev.pct !== null ? pctTxt(prev.pct) : ''}</td>` : ''}
+      <td class="num ${clasePct}">${l.falta ? '' : pctTxt(l.pct)}</td>
+      ${rPrev ? `<td class="num eerr-prev">${prev && !prev.falta && prev.pct !== null ? pctTxt(prev.pct) : ''}</td>` : ''}
     </tr>`;
   });
   html += '</tbody></table>';
