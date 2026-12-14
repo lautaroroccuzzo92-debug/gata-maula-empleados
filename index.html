@@ -1004,6 +1004,10 @@
       <summary><span>📦 Stock valorizado hoy <span class="grupo-cant" id="eerr-stock-total"></span></span></summary>
       <div class="grupo-stock-body" id="eerr-stock-cuerpo">Cargando...</div>
     </details>
+    <details class="grupo-stock oculto" id="eerr-teo-det">
+      <summary><span>🧾 Costo teórico: detalle por producto <span class="grupo-cant" id="eerr-teo-total"></span></span></summary>
+      <div class="grupo-stock-body" id="eerr-teo-cuerpo"></div>
+    </details>
     <div id="eerr-tabla"></div>
     <div id="eerr-fin" class="oculto"></div>
     <button class="secundario" id="btn-eerr-datos">Cargar datos del mes (stock, saldos, costo teórico...)</button>
@@ -5443,7 +5447,7 @@ document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
 const CAMPOS_EERR_MANUAL = [
   ['stock_inicio', 'Stock real de mercadería al inicio del mes ($)', 'n'],
   ['stock_fin', 'Stock real de mercadería al final del mes ($)', 'n'],
-  ['costo_teorico_pct', 'Costo teórico según ficha de producto (% de las ventas, ej. 35,64)', 'pct'],
+  ['costo_teorico_pct', 'Costo teórico (% de las ventas). Dejalo vacío para que se calcule solo desde las recetas', 'pct'],
   ['consumos_internos', 'Costo de consumos internos y descuentos ($)', 'n'],
   ['desperdicios', 'Desperdicios (vacío = suma de lo cargado en la app) ($)', 'n'],
   ['ventas_sandwiches', 'Ventas de sandwiches y picada ($)', 'n'],
@@ -5522,6 +5526,8 @@ async function datosPeriodoEERR(modo, valor) {
   try { const sv = await sb.rpc('stock_valorizado_eerr', { p_desde: desde, p_hasta: hasta }); (sv.data || []).forEach(x => { svPorMes[x.mes] = x; }); } catch (e) { /* sin stock automático */ }
   const pbPorMes = {};
   try { const pb = await sb.rpc('eerr_postberry', { p_desde: desde, p_hasta: hasta }); (pb.data || []).forEach(x => { pbPorMes[x.mes] = x; }); } catch (e) { /* sin datos de Postberry */ }
+  const teoPorMes = {};
+  try { const t = await sb.rpc('eerr_costo_teorico', { p_desde: desde, p_hasta: hasta }); (t.data || []).forEach(x => { teoPorMes[x.mes] = x; }); } catch (e) { /* sin costo teórico automático */ }
   const manualPorMes = {};
   (manuales || []).forEach(m => { manualPorMes[m.mes.slice(0, 7)] = m; });
   const porMes = {};
@@ -5556,12 +5562,35 @@ async function datosPeriodoEERR(modo, valor) {
       }
       if (man.a_cobrar_tarjetas === undefined && Number(pbm.a_cobrar_tarjetas)) { man.a_cobrar_tarjetas = Number(pbm.a_cobrar_tarjetas); man._tarj_auto = 1; }
     }
+    // costo teórico: si no está cargado a mano, sale de las recetas y lo vendido
+    const teo = teoPorMes[ym];
+    if (!man.costo_teorico_pct && teo && Number(teo.pct) > 0) {
+      man.costo_teorico_pct = Number(teo.pct);
+      man._teo_nota = 'Automático: recetas y precios de cada producto × lo vendido en Postberry. Calculado sobre el ' + pctTxt(Number(teo.cobertura)) + ' de esas ventas';
+    }
     return {
       caja: { tc: c.tc, td: c.td, tr: c.tr, qp: c.qp, mp: c.mp, efe: c.efe, fiscal: c.fiscal != null ? c.fiscal : null },
       egr, manual: man, desperdicios: b.desperdicios
     };
   });
-  return { meses, claves, manualPorMes };
+  return { meses, claves, manualPorMes, teoPorMes };
+}
+
+// Detalle del costo teórico del mes: qué productos están mal cargados, cuáles no tienen receta y cuánto cuesta cada uno
+function renderCostoTeorico(t) {
+  const det = document.getElementById('eerr-teo-det');
+  det.classList.toggle('oculto', !t);
+  if (!t) return;
+  document.getElementById('eerr-teo-total').textContent = '· ' + pctTxt(Number(t.pct));
+  const prods = t.productos || [];
+  const fila = (p, der) => `<div class="lista-item"><div><div class="nombre">${escaparHtml(p.producto)}</div><div class="sub">${p.como ? escaparHtml(p.como) : 'sin receta ni producto del stock vinculado'}</div></div><div class="nombre" style="text-align:right">${der}</div></div>`;
+  const grupo = (titulo, lista, der) => lista.length ? `<div class="aviso"><b>${titulo}</b></div>` + lista.map(p => fila(p, der(p))).join('') : '';
+  const costoPrecio = p => `<div class="sub">cuesta ${fmtPesosEntero(p.costo)} · se vende ${fmtPesosEntero(p.precio)}</div>`;
+  document.getElementById('eerr-teo-cuerpo').innerHTML =
+    `<div class="aviso" style="margin-top:0">Es lo que debería haber costado la mercadería según lo que se vendió: cada producto × su receta (o su botella y medida), con los precios de ese mes. Se calculó sobre el ${pctTxt(Number(t.cobertura))} de las ventas de Postberry. Si arreglás una receta o un vínculo, se actualiza solo.</div>` +
+    grupo('⚠️ Para revisar: el costo no tiene sentido y no se cuenta', prods.filter(p => p.estado === 'revisar'), costoPrecio) +
+    grupo('Vendidos sin receta ni vínculo (no se cuentan)', prods.filter(p => p.estado === 'sin_costo' && p.precio * p.unidades >= 1), p => `<div class="sub">vendido ${fmtPesosEntero(p.precio * p.unidades)}</div>`) +
+    grupo('Costo de cada producto (de más a menos vendido)', prods.filter(p => p.estado === 'ok'), p => (p.precio >= 100 ? (p.costo > 0 ? Math.round(p.costo / p.precio * 100) + '%' : 'incluido') : 'gratis') + costoPrecio(p));
 }
 
 function calcularPeriodoEERR(p) {
@@ -5583,6 +5612,7 @@ async function cargarEERR() {
   tabla.innerHTML = 'Calculando...';
   resumen.innerHTML = '';
   cargarStockValorizado();
+  renderCostoTeorico(null);
   document.getElementById('eerr-form').classList.add('oculto');
   const modo = document.getElementById('eerr-modo').value;
   const valor = document.getElementById('eerr-periodo').value;
@@ -5590,6 +5620,7 @@ async function cargarEERR() {
   try {
     const actual = await datosPeriodoEERR(modo, valor);
     EERR_ACTUAL = { modo, valor, actual };
+    if (modo === 'mes') renderCostoTeorico(actual.teoPorMes[valor]);
     mostrarVistaEERR(EERR_VISTA);
     if (!actual.meses.length || actual.meses.every(m => !Object.keys(m.egr).length && !m.caja.efe && !m.caja.tc)) {
       tabla.innerHTML = '<div class="aviso">No hay datos cargados en este período.</div>';

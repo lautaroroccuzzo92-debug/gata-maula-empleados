@@ -121,8 +121,8 @@
     var desp = (man.desperdicios != null) ? n(man.desperdicios) : n(d.desperdicios);
     add('desp', 'DESPERDICIOS REGISTRADOS', 'linea', desp, { editable: 'desperdicios', nota: (man.desperdicios != null) ? 'Cargado a mano' : 'Suma de los desperdicios cargados en la app' });
     var pctTeo = n(man.costo_teorico_pct);
-    var faltaTeo = pctTeo ? null : 'Para calcularlo, cargá el costo teórico (% de las ventas) en "Cargar datos del mes"';
-    add('teorico', 'COSTO TEÓRICO SEGÚN FICHA DE PRODUCTO', 'linea', pctTeo * ventaTotal, { pct: pctTeo, editable: 'costo_teorico_pct', formato: 'pct', falta: faltaTeo });
+    var faltaTeo = pctTeo ? null : 'No hay ventas de Postberry de este mes para calcularlo: se puede cargar a mano en "Cargar datos del mes"';
+    add('teorico', 'COSTO TEÓRICO SEGÚN FICHA DE PRODUCTO', 'linea', pctTeo * ventaTotal, { pct: pctTeo, editable: 'costo_teorico_pct', formato: 'pct', falta: faltaTeo, nota: man._teo_nota || null });
     var pctAhorro = faltaTeo ? 0 : P.sin_desp - P.teorico - P.desp;
     add('ahorro', 'POSIBILIDAD DE AHORRO', 'total', pctAhorro * ventaTotal, { pct: pctAhorro, falta: faltaTeo });
     var utilBruta = ventaTotal - comprada;
