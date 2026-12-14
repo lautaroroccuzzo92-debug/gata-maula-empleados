@@ -21,6 +21,7 @@ language sql stable security definer set search_path = public as $$
            ((p_mes + interval '1 month')::timestamp at time zone 'America/Argentina/Buenos_Aires') as corte
   ), ins as (
     select i.id, trim(coalesce(i.marca || ' ', '') || i.nombre) as nom, i.ml_por_unidad, i.ml_medida, i.subcategoria::text as sub,
+           case when i.gramos_paquete > 0 and exists (select 1 from stock st where st.insumo_id = i.id and st.unidad = 'unidad') then i.gramos_paquete / 1000.0 else 1 end as paq,
            coalesce(h.precio_anterior, i.precio_costo_kg, 0)
              * coalesce(i.stock_iva, case when i.subcategoria::text in ('vermut', 'fiambres', 'quesos') then 1.21 else 1.0 end) as precio
       from insumos i
@@ -35,7 +36,7 @@ language sql stable security definer set search_path = public as $$
      group by 1
   ), vin as (
     select v.producto,
-           sum(case v.modo when 'unidad' then v.valor * ins.precio
+           sum(case v.modo when 'unidad' then v.valor * ins.precio * ins.paq
                            when 'ml' then v.valor / nullif(ins.ml_por_unidad, 0) * ins.precio
                            else v.valor * ins.ml_medida * (1 + cfg.merma / 100) / nullif(ins.ml_por_unidad, 0) * ins.precio end
                + case when v.lleva_soda then v.valor / cfg.msoda * coalesce((select s.precio from ins s where s.id = cfg.soda), 0) else 0 end) as costo,
