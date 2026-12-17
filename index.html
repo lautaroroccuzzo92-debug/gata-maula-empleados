@@ -2975,7 +2975,7 @@ function renderProdActivos() {
       ${l.producido_por ? `<div class="sub">Lo produjo: ${escaparHtml(l.producido_por)}</div>` : ''}
       ${Number(l.cantidad_merma) > 0 ? `<div class="sub">Merma: ${prodCant(l, l.cantidad_merma)}${l.motivo_merma ? ' (' + escaparHtml(l.motivo_merma) + ')' : ''}</div>` : ''}
       ${l.observaciones ? `<div class="sub">${escaparHtml(l.observaciones)}</div>` : ''}
-      ${rep ? `<div class="sub" style="font-weight:700">Vendido/usado: ${prodCantBase(rep.vendido, rep.unidad)} · Queda: ${prodCantBase(rep.queda, rep.unidad)}</div>` : ''}
+      ${rep ? `<div class="sub" style="font-weight:700">Vendido/usado: ${prodCant(l, rep.vendido)} · Queda: ${prodCant(l, rep.queda)}</div>` : ''}
       ${agotado ? `<div class="sub" style="font-weight:700;color:#1e7b34">✅ Se vendió todo</div>` : ''}
       <div style="display:flex;gap:8px;margin-top:8px">
         <button type="button" class="secundario prod-editar" data-id="${l.id}" style="margin:0;flex:1">Editar</button>
