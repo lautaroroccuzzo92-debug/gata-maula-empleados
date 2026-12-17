@@ -1295,6 +1295,15 @@ const COSTO_FIJO_PCT = 0.32;
 const COSTO_FINANCIERO_PCT = 0.02034816667;
 const IVA_PCT_RECETA = 0.21;
 const MARGEN_OBJETIVO_COMIDA = 0.65;
+// Productos de reventa (botellas para llevar, fiambres y quesos por kilo): misma cuenta que la hoja
+// "Costos Variables" del PPTO. Costo fijo 18% solo sobre el producto (el packaging no lleva),
+// precio = costo / (1 - margen) x 1,02, y ese precio ya incluye el IVA.
+const CATEGORIAS_COSTEO_REVENTA = ['Vermut - Botellas para llevar', 'Fiambres y quesos'];
+const COSTO_FIJO_REVENTA_PCT = 0.18;
+const FACTOR_FINANCIERO_REVENTA = 1.02;
+const NOMBRE_INSUMO_PACKAGING = 'PACKAGING PARA LLEVAR';
+// Categorías que no suman a la alerta de margen bajo (65%): se ve su margen, pero sin ⚠️.
+const CATEGORIAS_SIN_ALERTA_MARGEN = ['Vermut - Botellas para llevar', 'Fiambres y quesos', 'Vermut - Botellas para consumo en el local'];
 
 function cfg(key) {
   return localStorage.getItem('gm_' + key) || '';
@@ -4118,6 +4127,21 @@ function calcularCosteoCompleto(costoVariable, margenPct) {
   return { costoVariable, costoFijo, costoTotal, precioVentaSCF, costoFinanciero, precioVenta, iva, pv };
 }
 
+function calcularCosteoReventa(costoProducto, costoPackaging, margenPct) {
+  const k = (margenPct || 0) / 100;
+  const costoFijo = costoProducto * COSTO_FIJO_REVENTA_PCT;
+  const costoTotal = costoProducto + costoFijo + costoPackaging;
+  const precioVentaSCF = (k >= 1 || k < 0) ? costoTotal : costoTotal / (1 - k);
+  const pv = precioVentaSCF * FACTOR_FINANCIERO_REVENTA;
+  const costoFinanciero = pv - precioVentaSCF;
+  const precioVenta = pv / (1 + IVA_PCT_RECETA);
+  const iva = pv - precioVenta;
+  return { costoVariable: costoProducto + costoPackaging, costoFijo, costoTotal, precioVentaSCF, costoFinanciero, precioVenta, iva, pv };
+}
+
+function esCategoriaReventa(cat) { return CATEGORIAS_COSTEO_REVENTA.includes(normalizarCategoriaReceta(cat)); }
+function cuentaParaAlertaMargen(r) { return !CATEGORIAS_SIN_ALERTA_MARGEN.includes(normalizarCategoriaReceta(r.categoria_carta)); }
+
 function formatoPesos(n) {
   return `$${Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -4163,8 +4187,8 @@ async function actualizarBadgeAlertas() {
     const { count: aumentos, error: e1 } = await sb.from('historial_precios')
       .select('id', { count: 'exact', head: true }).eq('alerta', true).eq('alerta_resuelta', false);
     if (e1) throw e1;
-    const recetas = await traerTodo(() => sb.from('recetas').select('id,costo_total_calculado,precio_venta_sugerido').order('id'));
-    const bajos = recetas.filter(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA; }).length;
+    const recetas = await traerTodo(() => sb.from('recetas').select('id,categoria_carta,costo_total_calculado,precio_venta_sugerido').order('id'));
+    const bajos = recetas.filter(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(r); }).length;
     const total = (aumentos || 0) + bajos;
     badge.textContent = total;
     badge.classList.toggle('oculto', total === 0);
@@ -4223,7 +4247,7 @@ async function cargarAlertas() {
 
     const recetas = await traerTodo(() => sb.from('recetas').select('id,nombre_producto,categoria_carta,costo_total_calculado,precio_venta_sugerido').order('id'));
     const bajos = recetas.map(r => ({ r, m: margenRealReceta(r) }))
-      .filter(x => x.m !== null && x.m < MARGEN_OBJETIVO_COMIDA)
+      .filter(x => x.m !== null && x.m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(x.r))
       .sort((a, b) => a.m - b.m);
     if (!bajos.length) {
       contM.innerHTML = '<div class="aviso">Todos los platos están por encima del 65%. 👍</div>';
@@ -4599,7 +4623,8 @@ async function cargarListaRecetas() {
     const filas = grupos[cat].map(r => {
       const esPrep = r.tipo === 'preparacion';
       const m = esPrep ? null : margenRealReceta(r);
-      const pill = m === null ? '' : `<span class="pill-margen ${m < MARGEN_OBJETIVO_COMIDA ? 'bajo' : 'ok'}">${(m * 100).toFixed(1)}%</span>`;
+      const conAlerta = cuentaParaAlertaMargen(r);
+      const pill = m === null ? '' : `<span class="pill-margen ${conAlerta ? (m < MARGEN_OBJETIVO_COMIDA ? 'bajo' : 'ok') : ''}">${(m * 100).toFixed(1)}%</span>`;
       const sub = esPrep
         ? `costo por kg ${formatoPesos(preciosPrep[r.insumo_id])}`
         : `costo ${formatoPesos(r.costo_total_calculado)} · carta ${formatoPesos(r.precio_venta_sugerido)}${r.creada_por_cocina ? ' · 🆕 creada por cocina (falta revisar y cargar el precio)' : ''}`;
@@ -4615,7 +4640,7 @@ async function cargarListaRecetas() {
         </div>
       </div>`;
     }).join('');
-    const hayBajo = grupos[cat].some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA; });
+    const hayBajo = grupos[cat].some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(r); });
     return `<details class="grupo-stock">
       <summary><span>${titulo || cat} <span class="grupo-cant">(${grupos[cat].length})</span>${hayBajo ? ' <span class="bajo-minimo">⚠️ margen bajo</span>' : ''}</span></summary>
       <div class="grupo-stock-body">${filas}</div>
@@ -4625,7 +4650,7 @@ async function cargarListaRecetas() {
   const catsVermut = ordenFinal.filter(esCategoriaVermut);
   const htmlVermut = () => {
     const recs = catsVermut.reduce((acc, c) => acc.concat(grupos[c]), []);
-    const hayBajo = recs.some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA; });
+    const hayBajo = recs.some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(r); });
     return `<details class="grupo-stock">
       <summary><span>Vermut <span class="grupo-cant">(${recs.length})</span>${hayBajo ? ' <span class="bajo-minimo">⚠️ margen bajo</span>' : ''}</span></summary>
       <div class="grupo-stock-body">${catsVermut.map(c => htmlGrupo(c, c.slice(PREFIJO_VERMUT_RECETA.length))).join('')}</div>
@@ -4827,6 +4852,28 @@ function actualizarPreviewCosto() {
     return acc + costoDeFila(row, insumo);
   }, 0);
   const margenPct = Number(document.getElementById('receta-margen').value || 0);
+  if (esCategoriaReventa(document.getElementById('receta-categoria').value)) {
+    const costoPackaging = recetaInsumoRows.reduce((acc, row) => {
+      const insumo = LISTA_INSUMOS.find(i => i.id === row.insumo_id);
+      return acc + (insumo && insumo.nombre === NOMBRE_INSUMO_PACKAGING ? costoDeFila(row, insumo) : 0);
+    }, 0);
+    const cr = calcularCosteoReventa(costoVariable - costoPackaging, costoPackaging, margenPct);
+    document.getElementById('receta-desglose').innerHTML = `
+    <div class="desglose-fila"><span>Costo Variable (insumos)</span><span>${formatoPesos(cr.costoVariable)}</span></div>
+    <div class="desglose-fila"><span>Costo Fijo (18%, sin el packaging)</span><span>${formatoPesos(cr.costoFijo)}</span></div>
+    <div class="desglose-fila total"><span>Costo Total</span><span>${formatoPesos(cr.costoTotal)}</span></div>
+    <div class="desglose-fila"><span>Precio de venta s/CF (margen ${margenPct}%)</span><span>${formatoPesos(cr.precioVentaSCF)}</span></div>
+    <div class="desglose-fila"><span>Costo Financiero (2%)</span><span>${formatoPesos(cr.costoFinanciero)}</span></div>
+    <div class="desglose-fila"><span>Precio de Venta (sin IVA)</span><span>${formatoPesos(cr.precioVenta)}</span></div>
+    <div class="desglose-fila"><span>IVA 21% (incluido)</span><span>${formatoPesos(cr.iva)}</span></div>
+    <div class="desglose-fila total"><span>PV (referencia)</span><span>${formatoPesos(cr.pv)}</span></div>
+    <div class="aviso" style="margin-top:6px">Cuenta de la hoja "Costos Variables" del PPTO (productos que se revenden).</div>
+  `;
+    const inputCarta = document.getElementById('receta-precio-carta');
+    if (!precioCartaEditadoManualmente) inputCarta.value = Math.round(cr.pv);
+    actualizarMargenReal(cr.costoVariable);
+    return;
+  }
   const c = calcularCosteoCompleto(costoVariable, margenPct);
 
   document.getElementById('receta-desglose').innerHTML = `
@@ -4854,6 +4901,11 @@ function actualizarMargenReal(costoVariable) {
   if (!precioCarta) { box.innerHTML = ''; box.className = 'margen-real-box'; return; }
   const netoCarta = precioCarta / (1 + IVA_PCT_RECETA);
   const margenReal = netoCarta > 0 ? (netoCarta - costoVariable) / netoCarta : 0;
+  if (!cuentaParaAlertaMargen({ categoria_carta: document.getElementById('receta-categoria').value })) {
+    box.className = 'margen-real-box';
+    box.innerHTML = `Neto de carta: ${formatoPesos(netoCarta)} — Margen real: ${(margenReal * 100).toFixed(1)}% (esta categoría no avisa margen bajo)`;
+    return;
+  }
   const ok = margenReal >= MARGEN_OBJETIVO_COMIDA;
   box.className = 'margen-real-box ' + (ok ? 'margen-ok' : 'margen-bajo');
   box.innerHTML = `Neto de carta: ${formatoPesos(netoCarta)} — Margen real: ${(margenReal * 100).toFixed(1)}% ${ok ? '✅ (objetivo 65%+)' : '⚠️ (objetivo 65%+)'}`;
