@@ -380,7 +380,7 @@
         <option value="2.5">2,5%</option>
         <option value="0">0% (Exento)</option>
       </select>
-      <div class="aviso">Se usa para calcular el precio SIN IVA que se carga en Costos Variables (PPTO). En Mercadería y EERR se guarda el precio/total tal cual figura en la factura (con IVA).</div>
+      <div class="aviso">Se usa para dejar SIN IVA el precio de los insumos (si los precios de los productos ya vienen sin IVA, como en la Factura A, no se les vuelve a sacar). En Mercadería y EERR se guarda el precio/total tal cual figura en la factura (con IVA).</div>
     </div>
 
     <div class="card">
@@ -1836,6 +1836,7 @@ function evaluarMatch(div, forzar) {
 
 function pintarMatchEstado(div) {
   try { actualizarSumarStock(div); } catch (e) { /* aún no cargó */ }
+  try { actualizarPrecioFila(div); } catch (e) { /* aún no cargó */ }
   const sel = div.querySelector('.p-insumo');
   const est = div.querySelector('.p-match-estado');
   const v = sel.value;
@@ -1853,6 +1854,83 @@ function pintarMatchEstado(div) {
     est.innerHTML = `✅ Va a <b>${escaparHtml(i ? etiquetaInsumo(i) : '')}</b>${tag}`;
     est.style.color = '';
   }
+}
+
+// ---------- Precio que queda en "Insumos y precios" ----------
+// En las Facturas A el precio de cada línea ya viene SIN IVA (líneas + IVA = total). Si la suma de las líneas con IVA
+// se acerca más al total de la factura que la suma sola, no se le saca el IVA otra vez (mismo criterio que la base de datos).
+const CAMBIO_GRANDE_PRECIO = 0.30; // avisar si el precio cambia más de 30%
+function lineasFacturaSinIva() {
+  const iva = Number(document.getElementById('rev-iva').value || 0);
+  const total = Number(document.getElementById('rev-total-factura').value || 0);
+  const suma = Array.from(document.querySelectorAll('#lista-productos .p-total')).reduce((a, x) => a + (Number(x.value) || 0), 0);
+  if (!(iva > 0 && total > 0 && suma > 0)) return false;
+  return Math.abs(total - suma * (1 + iva / 100)) < Math.abs(total - suma);
+}
+// Precio sin IVA de la línea, en la misma forma que lo muestra "Insumos y precios" (por kg, por unidad o por paquete)
+function precioSugeridoFila(div, ins) {
+  const iva = Number(document.getElementById('rev-iva').value || 0);
+  let neto = Number(div.querySelector('.p-precio').value || 0);
+  if (!(neto > 0)) return null;
+  if (iva > 0 && !lineasFacturaSinIva()) neto = neto / (1 + iva / 100);
+  const g = ins ? Number(ins.gramos_paquete) || 0 : 0;
+  const enKg = !!div.querySelector('.p-kg').value;
+  // insumo por paquete: si la factura viene en kilos, el precio del paquete es el del kilo × los gramos del paquete
+  const v = g && enKg ? neto * g / 1000 : neto;
+  return Math.round(v * 100) / 100;
+}
+function textoUnidadInsumo(ins) {
+  if (!ins) return '';
+  if (Number(ins.gramos_paquete)) return `por paquete de ${Number(ins.gramos_paquete)} g`;
+  return ins.unidad_medida === 'unidad' ? 'por unidad' : 'por kg';
+}
+function actualizarPrecioFila(div) {
+  const box = div.querySelector('.p-precio-box');
+  const v = div.querySelector('.p-insumo').value;
+  if (!productoRequiereInsumo(div) || !v) { box.classList.add('oculto'); div.dataset.cambioGrande = ''; return; }
+  box.classList.remove('oculto');
+  const ins = v === '__nuevo__' ? null : LISTA_INSUMOS.find(i => i.id === v);
+  const inp = div.querySelector('.p-precio-nuevo');
+  if (div.dataset.precioManual !== '1') {
+    const s = precioSugeridoFila(div, ins);
+    inp.value = s == null ? '' : s;
+  }
+  div.querySelector('.p-precio-unidad').textContent = ins ? textoUnidadInsumo(ins) : '';
+  const viejo = ins ? precioMostrado(ins) : 0;
+  div.querySelector('.p-precio-viejo').innerHTML = ins
+    ? `Hoy en la app: <b>${formatoPesos(viejo)}</b> ${textoUnidadInsumo(ins)}`
+    : 'Insumo nuevo: todavía no tiene precio en la app.';
+  const nuevo = Number(inp.value || 0);
+  const aviso = div.querySelector('.p-precio-aviso');
+  div.dataset.cambioGrande = '';
+  box.style.background = 'rgba(255,255,255,.7)';
+  if (ins && viejo > 0 && nuevo > 0) {
+    const dif = nuevo / viejo - 1;
+    if (Math.abs(dif) > CAMBIO_GRANDE_PRECIO) {
+      div.dataset.cambioGrande = '1';
+      box.style.background = '#fff1d6';
+      aviso.innerHTML = `⚠️ <b>Cambia mucho (${dif > 0 ? '+' : ''}${Math.round(dif * 100)}%).</b> Revisá que el precio, los kilos/unidades y el insumo estén bien antes de guardar.`;
+      aviso.style.color = '#8a5a00';
+    } else {
+      aviso.textContent = Math.abs(dif) < 0.005 ? 'Mismo precio que antes.' : `${dif > 0 ? 'Sube' : 'Baja'} ${Math.abs(Math.round(dif * 100))}%.`;
+      aviso.style.color = '';
+    }
+  } else {
+    aviso.textContent = nuevo > 0 ? '' : 'Sin precio: se deja el que tiene.';
+    aviso.style.color = '';
+  }
+}
+function actualizarPreciosFilas() {
+  document.querySelectorAll('#lista-productos .producto-row').forEach(d => { try { actualizarPrecioFila(d); } catch (e) { /* fila incompleta */ } });
+}
+// Convierte el precio mostrado (por paquete si el insumo viene en paquete) al precio por kg/unidad que guarda la base
+function precioCostoKgFila(div) {
+  const v = div.querySelector('.p-insumo').value;
+  const p = Number(div.querySelector('.p-precio-nuevo').value || 0);
+  if (!v || !(p > 0)) return null;
+  const ins = v === '__nuevo__' ? null : LISTA_INSUMOS.find(i => i.id === v);
+  const g = ins ? Number(ins.gramos_paquete) || 0 : 0;
+  return Math.round((g ? p * 1000 / g : p) * 100) / 100;
 }
 
 // Stock: ¿ya está este insumo en el stock? Si no está, se ofrece sumarlo; si está, la cantidad de la factura se suma siempre
@@ -1888,7 +1966,10 @@ function prepararMatchFila(div) {
     pintarOpcionesInsumo(div, e.target.value);
     div.querySelector('.p-buscar-cuenta').textContent = e.target.value.trim() ? `${sel.options.length - 2} resultados` : '';
   });
-  sel.addEventListener('change', () => { div.dataset.manual = '1'; div.dataset.auto = ''; pintarMatchEstado(div); });
+  sel.addEventListener('change', () => { div.dataset.manual = '1'; div.dataset.auto = ''; div.dataset.precioManual = ''; pintarMatchEstado(div); });
+  ['.p-precio', '.p-kg', '.p-unidades'].forEach(c => div.querySelector(c).addEventListener('input', () => actualizarPrecioFila(div)));
+  div.querySelector('.p-total').addEventListener('input', actualizarPreciosFilas);
+  div.querySelector('.p-precio-nuevo').addEventListener('input', () => { div.dataset.precioManual = '1'; actualizarPrecioFila(div); });
   ['.p-marca', '.p-descripcion'].forEach(c => div.querySelector(c).addEventListener('input', () => { if (div.dataset.manual !== '1') evaluarMatch(div); }));
   div.querySelector('.p-categoria').addEventListener('change', () => { div.dataset.manual = ''; evaluarMatch(div, true); });
   evaluarMatch(div, true);
@@ -1926,6 +2007,7 @@ function cargarPantallaRevision(datos) {
   } else {
     selIva.value = '';
   }
+  actualizarPreciosFilas();
 
   revisarProveedor();
   cargarConceptosProveedor().then(refrescarConceptosFilas);
@@ -2059,6 +2141,12 @@ function agregarFilaProducto(p) {
       <select class="p-insumo"></select>
       <input type="text" class="p-buscar-insumo" placeholder="Buscar otro insumo por nombre o marca..." style="margin-top:6px">
       <div class="aviso p-buscar-cuenta" style="margin-top:2px"></div>
+      <div class="p-precio-box oculto" style="margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.7);font-size:13px">
+        <div class="p-precio-viejo"></div>
+        <label style="margin-top:4px;text-transform:none;font-size:13px">💲 Precio que va a quedar en la app <span class="p-precio-unidad"></span> (sin IVA)</label>
+        <input type="number" step="0.01" min="0" class="p-precio-nuevo">
+        <div class="p-precio-aviso" style="margin-top:2px"></div>
+      </div>
       <label class="p-sumar-wrap oculto" style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:13px;margin-top:8px"><input type="checkbox" class="p-sumar-stock" checked style="width:auto;margin:0"> 📦 Sumarlo al stock (todavía no está en el stock)</label>
       <details style="margin-top:8px">
         <summary style="font-size:13px;padding:4px 0">¿Reemplaza a otro insumo en las recetas?</summary>
@@ -2088,6 +2176,8 @@ function agregarFilaProducto(p) {
   prepararMatchFila(div);
 }
 document.getElementById('btn-agregar-producto').onclick = () => agregarFilaProducto({});
+document.getElementById('rev-iva').addEventListener('change', actualizarPreciosFilas);
+document.getElementById('rev-total-factura').addEventListener('input', actualizarPreciosFilas);
 document.getElementById('btn-cancelar-revision').onclick = () => {
   archivosCapturados = [];
   renderThumbs();
@@ -2104,6 +2194,7 @@ function leerProductosDeFormulario() {
     clave_alias: req && v ? claveAliasProducto(div) : null,
     sumar_stock: req && !div.querySelector('.p-sumar-wrap').classList.contains('oculto') ? div.querySelector('.p-sumar-stock').checked : null,
     reemplaza_insumo_id: req && v ? (div.querySelector('.p-reemplaza').value || null) : null,
+    precio_costo_kg: req && v ? precioCostoKgFila(div) : null,
     categoria: div.querySelector('.p-categoria').value,
     concepto: leerConceptoFila(div),
     marca: div.querySelector('.p-marca').value.trim(),
@@ -2139,6 +2230,19 @@ document.getElementById('btn-confirmar').onclick = async () => {
     pendientes[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
     alert(`Hay ${pendientes.length} ${pendientes.length === 1 ? 'producto' : 'productos'} sin insumo elegido (marcados con borde rojo). Elegí a qué insumo corresponde cada uno, o marcalo como insumo nuevo.`);
     return;
+  }
+  // Precios que cambian mucho respecto de lo que tenía la app: que lo confirmen antes de guardar
+  actualizarPreciosFilas();
+  const raros = Array.from(document.querySelectorAll('#lista-productos .producto-row')).filter(d => d.dataset.cambioGrande === '1');
+  if (raros.length) {
+    const lista = raros.map(d => {
+      const ins = LISTA_INSUMOS.find(i => i.id === d.querySelector('.p-insumo').value);
+      return `• ${ins ? ins.nombre : ''}: ${formatoPesos(ins ? precioMostrado(ins) : 0)} → ${formatoPesos(Number(d.querySelector('.p-precio-nuevo').value || 0))}`;
+    }).join('\n');
+    if (!confirm(`Estos precios cambian mucho respecto de lo que tenía la app:\n\n${lista}\n\n¿Están bien? Tocá "Aceptar" para guardarlos así, o "Cancelar" para revisarlos.`)) {
+      raros[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
   }
   const ivaVal = document.getElementById('rev-iva').value;
   const pagado = document.getElementById('rev-pagado').value === 'si';
