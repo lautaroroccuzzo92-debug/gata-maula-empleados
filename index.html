@@ -4537,9 +4537,14 @@ document.getElementById('btn-volver-recetas').onclick = () => mostrarPantalla('h
 // Lista fija de categorías de carta (el orden es el de la pantalla).
 const CATEGORIAS_RECETA = [
   'Sandwiches', 'Picadas y platitos', 'Conservas', 'Conito de picada',
-  'Kutsi', 'Sandwiches de Focaccia entera', 'Fuera de carta', 'Preparaciones'
+  'Kutsi', 'Sandwiches de Focaccia entera', 'Fuera de carta',
+  'Vermut - Botellas para llevar', 'Vermut - Botellas para consumo en el local', 'Vermut - Medida',
+  'Fiambres y quesos', 'Preparaciones'
 ];
 const CATEGORIA_PREPARACIONES = 'Preparaciones';
+// Las categorías de vermut se muestran juntas dentro de un desplegable "Vermut" (cada una es una subcategoría).
+const PREFIJO_VERMUT_RECETA = 'Vermut - ';
+function esCategoriaVermut(cat) { return (cat || '').indexOf(PREFIJO_VERMUT_RECETA) === 0; }
 function esModoPreparacion() {
   return document.getElementById('receta-categoria').value === CATEGORIA_PREPARACIONES;
 }
@@ -4560,8 +4565,14 @@ function llenarSelectCategoriaReceta(valorActual) {
   const opciones = CATEGORIAS_RECETA.slice();
   const actual = valorActual ? normalizarCategoriaReceta(valorActual) : '';
   if (actual && !opciones.includes(actual)) opciones.push(actual);
+  const opcion = (o, texto) => `<option value="${o.replace(/"/g, '&quot;')}">${texto}</option>`;
+  const vermut = opciones.filter(esCategoriaVermut);
   sel.innerHTML = '<option value="">Elegí una categoría...</option>' +
-    opciones.map(o => `<option value="${o.replace(/"/g, '&quot;')}">${o}</option>`).join('');
+    opciones.map(o => {
+      if (!esCategoriaVermut(o)) return opcion(o, o);
+      if (o !== vermut[0]) return '';
+      return `<optgroup label="Vermut">${vermut.map(v => opcion(v, v.slice(PREFIJO_VERMUT_RECETA.length))).join('')}</optgroup>`;
+    }).join('');
   sel.value = actual;
 }
 
@@ -4584,7 +4595,7 @@ async function cargarListaRecetas() {
   });
   const ordenFinal = CATEGORIAS_RECETA.filter(c => grupos[c])
     .concat(Object.keys(grupos).filter(c => !CATEGORIAS_RECETA.includes(c)));
-  cont.innerHTML = ordenFinal.map(cat => {
+  const htmlGrupo = (cat, titulo) => {
     const filas = grupos[cat].map(r => {
       const esPrep = r.tipo === 'preparacion';
       const m = esPrep ? null : margenRealReceta(r);
@@ -4606,9 +4617,23 @@ async function cargarListaRecetas() {
     }).join('');
     const hayBajo = grupos[cat].some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA; });
     return `<details class="grupo-stock">
-      <summary><span>${cat} <span class="grupo-cant">(${grupos[cat].length})</span>${hayBajo ? ' <span class="bajo-minimo">⚠️ margen bajo</span>' : ''}</span></summary>
+      <summary><span>${titulo || cat} <span class="grupo-cant">(${grupos[cat].length})</span>${hayBajo ? ' <span class="bajo-minimo">⚠️ margen bajo</span>' : ''}</span></summary>
       <div class="grupo-stock-body">${filas}</div>
     </details>`;
+  };
+  // Vermut: un desplegable "Vermut" con sus subcategorías adentro (con el mismo formato que el resto).
+  const catsVermut = ordenFinal.filter(esCategoriaVermut);
+  const htmlVermut = () => {
+    const recs = catsVermut.reduce((acc, c) => acc.concat(grupos[c]), []);
+    const hayBajo = recs.some(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA; });
+    return `<details class="grupo-stock">
+      <summary><span>Vermut <span class="grupo-cant">(${recs.length})</span>${hayBajo ? ' <span class="bajo-minimo">⚠️ margen bajo</span>' : ''}</span></summary>
+      <div class="grupo-stock-body">${catsVermut.map(c => htmlGrupo(c, c.slice(PREFIJO_VERMUT_RECETA.length))).join('')}</div>
+    </details>`;
+  };
+  cont.innerHTML = ordenFinal.map(cat => {
+    if (!esCategoriaVermut(cat)) return htmlGrupo(cat);
+    return cat === catsVermut[0] ? htmlVermut() : '';
   }).join('');
   cont.querySelectorAll('.btn-editar-receta').forEach(btn => {
     btn.onclick = async () => {
