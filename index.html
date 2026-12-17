@@ -854,6 +854,7 @@
     </div>
 
     <div id="prod-vista-activos">
+      <div class="card oculto" id="prod-faltantes-panel" style="border-color:var(--rojo, #c0392b)"></div>
       <div class="card oculto" id="prod-vencidos-panel" style="border-color:var(--rojo, #c0392b)"></div>
       <button class="agregar-producto" id="btn-prod-nuevo" type="button">+ Nuevo lote</button>
       <div class="card oculto" id="prod-form-lote">
@@ -1175,6 +1176,13 @@
     <details class="grupo-stock">
       <summary><span>Platos con margen bajo (menos de 65%) <span class="grupo-cant" id="alertas-margen-n"></span></span></summary>
       <div class="grupo-stock-body"><div id="alertas-margen"></div></div>
+    </details>
+    <details class="grupo-stock">
+      <summary><span>Faltantes de producción <span class="grupo-cant" id="alertas-faltantes-n"></span></span></summary>
+      <div class="grupo-stock-body">
+        <div class="aviso" style="margin-top:0">Productos que se vendieron más de lo que se cargó en Producción, y lo que respondieron en cocina. Tocá "Visto" para sacar la alerta.</div>
+        <div id="alertas-faltantes"></div>
+      </div>
     </details>
     <button class="secundario" id="btn-volver-alertas">Volver</button>
   </div>
@@ -2803,6 +2811,90 @@ let PROD_EDIT_ID = null;
 let PROD_CIERRE = null;
 let PROD_ITEM_EDIT = null;
 let PROD_INSUMOS_PREP = null;
+// Vendido / queda de cada lote: el stock del producto (que ya suma lo elaborado y resta la merma y lo vendido por Postberry)
+// se reparte entre los lotes activos; lo que se vende sale primero del lote más viejo.
+let PROD_SALDOS = [];
+let PROD_REPARTO = { lotes: {}, faltantes: [] };
+const PROD_MOTIVOS_FALTANTE = {
+  no_cargado: 'Lo hicimos y no lo cargamos',
+  racion: 'Las raciones salieron más grandes o más chicas',
+  postberry: 'Se cargó mal en Postberry',
+  otro: 'Otra cosa'
+};
+const prodCantBase = (n, unidad) => `${prodNum(Math.round(Number(n) * 1000) / 1000)} ${prodUni(unidad)}`;
+function prodRepartirSaldos() {
+  const lotes = {};
+  const faltantes = [];
+  PROD_SALDOS.forEach(s => {
+    const deItem = PROD_LOTES.filter(l => l.item_id === s.item_id && l.aplicar_stock && (l.unidad || 'kg') === s.unidad)
+      .sort((a, b) => String(b.elaborado_el).localeCompare(String(a.elaborado_el)) || String(b.created_at).localeCompare(String(a.created_at)));
+    let resto = Math.max(Number(s.stock), 0);
+    let totalNeto = 0;
+    deItem.forEach(l => {
+      const neto = Math.max(Number(l.cantidad_producida) - Number(l.cantidad_merma || 0), 0);
+      const queda = Math.min(neto, resto);
+      resto -= queda;
+      totalNeto += neto;
+      lotes[l.id] = { neto, queda, vendido: neto - queda, unidad: s.unidad };
+    });
+    // Aviso si falta más de 1 porción (sin porción fija: más del 10% de lo producido)
+    const umbral = s.porcion != null ? Number(s.porcion) : totalNeto * 0.1;
+    const falta = -Number(s.stock);
+    if (falta > umbral + 0.0005) {
+      const item = PROD_ITEMS.find(i => i.id === s.item_id);
+      if (item) faltantes.push({ item, falta, unidad: s.unidad });
+    }
+  });
+  return { lotes, faltantes };
+}
+function renderProdFaltantes() {
+  const cont = document.getElementById('prod-faltantes-panel');
+  const lista = PROD_REPARTO.faltantes;
+  if (!lista.length) { cont.classList.add('oculto'); cont.innerHTML = ''; return; }
+  cont.classList.remove('oculto');
+  cont.innerHTML = `<h3 style="margin:0 0 6px">⚠️ Se vendió más de lo que se cargó</h3>
+    <div class="aviso" style="margin-top:0">Según las ventas de Postberry, de estos productos se vendió más de lo que figura en Producción. Contanos qué pasó con cada uno.</div>` +
+    lista.map(f => `<div class="card" style="padding:10px;margin:8px 0" data-item="${f.item.id}">
+      <div class="nombre">${escaparHtml(f.item.nombre)}</div>
+      <div class="sub bajo-minimo" style="font-weight:700">Faltan ${prodCantBase(f.falta, f.unidad)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        ${Object.entries(PROD_MOTIVOS_FALTANTE).map(([k, t]) => `<button type="button" class="secundario pf-motivo" data-motivo="${k}" style="width:auto;margin:0;padding:8px 12px">${t}</button>`).join('')}
+      </div>
+      <div class="pf-otro-wrap oculto" style="margin-top:8px">
+        <label>¿Qué pasó?</label>
+        <input type="text" class="pf-otro-txt" placeholder="Contá qué pasó">
+        <button type="button" class="big pf-otro-guardar" style="margin-top:6px">Guardar</button>
+      </div></div>`).join('');
+  const responder = async (fila, motivo, detalle) => {
+    const f = lista.find(x => x.item.id === fila.dataset.item);
+    if (!f) return;
+    if (motivo !== 'no_cargado' && !confirm(`¿Confirmás? Queda anotado que faltaron ${prodCantBase(f.falta, f.unidad)} de ${f.item.nombre}. Los lotes activos de ${f.item.nombre} se terminan (se vendió todo) y su stock queda en 0.`)) return;
+    fila.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const { error } = await sb.rpc('produccion_responder_faltante', { p_item: f.item.id, p_motivo: motivo, p_detalle: detalle || null });
+    if (error) { alert(error.message); fila.querySelectorAll('button').forEach(b => { b.disabled = false; }); return; }
+    if (motivo === 'no_cargado') {
+      alert(`Cargá ahora el lote de ${f.item.nombre} que no se había cargado, con la fecha en que se hizo.`);
+      abrirFormLote(null);
+      document.getElementById('prod-lote-item').value = f.item.id;
+      prodElegirItem();
+      return;
+    }
+    await cargarProduccion();
+  };
+  cont.querySelectorAll('[data-item]').forEach(fila => {
+    fila.querySelectorAll('.pf-motivo').forEach(b => {
+      b.onclick = () => {
+        if (b.dataset.motivo === 'otro') { fila.querySelector('.pf-otro-wrap').classList.remove('oculto'); fila.querySelector('.pf-otro-txt').focus(); return; }
+        responder(fila, b.dataset.motivo, null);
+      };
+    });
+    fila.querySelector('.pf-otro-guardar').onclick = () => {
+      const txt = fila.querySelector('.pf-otro-txt').value.trim();
+      if (!txt) { alert('Escribí qué pasó.'); return; }
+      responder(fila, 'otro', txt);
+    };
+  });
+}
 
 const prodHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const prodSumarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -2846,13 +2938,17 @@ function prodVista(tab) {
 
 async function cargarProduccion() {
   document.getElementById('prod-tab-catalogo').classList.toggle('oculto', !prodPuedeCatalogo());
-  const [it, lo] = await Promise.all([
+  const [it, lo, sa] = await Promise.all([
     sb.from('produccion_items').select('*').order('nombre'),
-    sb.from('produccion_lotes').select('*,produccion_items(nombre,unidad)').eq('estado', 'activo').order('vence_el')
+    sb.from('produccion_lotes').select('*,produccion_items(nombre,unidad)').eq('estado', 'activo').order('vence_el'),
+    sb.rpc('produccion_saldos')
   ]);
   if (it.error || lo.error) { document.getElementById('prod-resumen').textContent = (it.error || lo.error).message; return; }
   PROD_ITEMS = it.data || [];
   PROD_LOTES = lo.data || [];
+  PROD_SALDOS = sa.error ? [] : (sa.data || []);
+  PROD_REPARTO = prodRepartirSaldos();
+  renderProdFaltantes();
   renderProdVencidos();
   renderProdActivos();
   actualizarBadgeProduccion();
@@ -2870,6 +2966,8 @@ function renderProdActivos() {
   const cardHtml = (l) => {
     const e = prodEstadoLote(l);
     const u = prodUni(l.produccion_items?.unidad);
+    const rep = PROD_REPARTO.lotes[l.id];
+    const agotado = !!rep && rep.neto > 0 && rep.queda <= 0.0005;
     return `<div class="card" style="padding:10px;margin:8px 0">
       <div style="display:flex;justify-content:space-between;gap:8px"><div class="nombre">${escaparHtml(l.produccion_items?.nombre || '')}</div><div class="nombre" style="white-space:nowrap">${prodCant(l, l.cantidad_producida)}</div></div>
       <div class="sub ${e.clase}" style="font-weight:700">${e.icono} ${e.texto}</div>
@@ -2877,9 +2975,13 @@ function renderProdActivos() {
       ${l.producido_por ? `<div class="sub">Lo produjo: ${escaparHtml(l.producido_por)}</div>` : ''}
       ${Number(l.cantidad_merma) > 0 ? `<div class="sub">Merma: ${prodCant(l, l.cantidad_merma)}${l.motivo_merma ? ' (' + escaparHtml(l.motivo_merma) + ')' : ''}</div>` : ''}
       ${l.observaciones ? `<div class="sub">${escaparHtml(l.observaciones)}</div>` : ''}
+      ${rep ? `<div class="sub" style="font-weight:700">Vendido/usado: ${prodCantBase(rep.vendido, rep.unidad)} · Queda: ${prodCantBase(rep.queda, rep.unidad)}</div>` : ''}
+      ${agotado ? `<div class="sub" style="font-weight:700;color:#1e7b34">✅ Se vendió todo</div>` : ''}
       <div style="display:flex;gap:8px;margin-top:8px">
         <button type="button" class="secundario prod-editar" data-id="${l.id}" style="margin:0;flex:1">Editar</button>
-        <button type="button" class="big prod-cerrar" data-id="${l.id}" style="margin:0;flex:1">Terminar lote</button>
+        ${agotado
+          ? `<button type="button" class="big prod-agotado" data-id="${l.id}" style="margin:0;flex:1">Terminar (se vendió todo)</button>`
+          : `<button type="button" class="big prod-cerrar" data-id="${l.id}" style="margin:0;flex:1">Terminar lote</button>`}
       </div></div>`;
   };
   const g = { venc: [], pronto: [], ok: [] };
@@ -2888,6 +2990,16 @@ function renderProdActivos() {
     .map(([t, arr]) => `<details class="grupo-stock"><summary><span>${t} <span class="grupo-cant">(${arr.length})</span></span></summary><div class="grupo-stock-body">${arr.map(cardHtml).join('')}</div></details>`).join('');
   cont.querySelectorAll('.prod-editar').forEach(b => { b.onclick = () => abrirFormLote(PROD_LOTES.find(l => l.id === b.dataset.id)); });
   cont.querySelectorAll('.prod-cerrar').forEach(b => { b.onclick = () => abrirCierreLote(PROD_LOTES.find(l => l.id === b.dataset.id)); });
+  cont.querySelectorAll('.prod-agotado').forEach(b => {
+    b.onclick = async () => {
+      const l = PROD_LOTES.find(x => x.id === b.dataset.id);
+      if (!l || !confirm(`¿Confirmás que se vendió todo el lote de ${l.produccion_items?.nombre || ''}? Se termina sin agregar merma.`)) return;
+      b.disabled = true;
+      const { error } = await sb.rpc('produccion_cerrar_lote', { p_id: l.id, p_merma: null, p_motivo: null });
+      if (error) { alert(error.message); b.disabled = false; return; }
+      await cargarProduccion();
+    };
+  });
 }
 
 // ----- nuevo lote / editar lote: el vencimiento sale de fecha de elaboración + vida útil
@@ -2980,17 +3092,23 @@ function prodMostrarPrevios(previos, nombre) {
     const e = prodEstadoLote(l);
     const u = prodTxtUni(prodUnidadLote(l));
     const vencido = prodDiasHasta(l.vence_el) < 0;
+    // Según las ventas de Postberry: cuánto queda de este lote (si el producto se lleva en el stock)
+    const rep = PROD_REPARTO.lotes[l.id];
+    const agotado = !!rep && rep.neto > 0 && rep.queda <= 0.0005;
+    const tirar = rep ? Math.round(prodAIngreso(l, rep.queda) * 1000) / 1000 : prodAIngreso(l, l.cantidad_producida);
     return `<div class="card" style="padding:10px;margin:8px 0" data-id="${l.id}">
       <div class="nombre">Elaborado el ${prodFecha(l.elaborado_el)} · ${prodCant(l, l.cantidad_producida)}</div>
       <div class="sub ${e.clase}" style="font-weight:700">${e.icono} ${e.texto}</div>
+      ${rep ? `<div class="sub" style="font-weight:700">Según las ventas: ${agotado ? '✅ se vendió todo' : `quedan ${prodCant(l, rep.queda)} (se vendió o usó ${prodCant(l, rep.vendido)})`}</div>` : ''}
+      ${rep && !agotado && !vencido ? '<div class="sub">Si lo que queda está aparte, elegí "Todavía queda": se usa primero y la app lo sigue descontando con las ventas.</div>' : ''}
       <select class="prev-op" style="margin-top:6px">
         <option value="">Elegí qué pasó...</option>
-        <option value="termino">✅ Se terminó (se usó todo)</option>
-        <option value="merma"${vencido ? ' selected' : ''}>🗑️ Se terminó y se tiró lo que quedó</option>
+        <option value="termino"${agotado ? ' selected' : ''}>✅ Se terminó (se usó todo)</option>
+        <option value="merma"${vencido && !agotado ? ' selected' : ''}>🗑️ Se terminó y se tiró lo que quedó</option>
         <option value="sigue">⏳ Todavía queda, sigue activo</option>
       </select>
-      <div class="prev-merma${vencido ? '' : ' oculto'}" style="margin-top:6px">
-        <label style="margin-top:0">¿Cuánto se tiró? (${u})</label><input type="number" step="any" min="0" class="prev-merma-cant" value="${vencido ? prodAIngreso(l, l.cantidad_producida) : ''}">
+      <div class="prev-merma${vencido && !agotado ? '' : ' oculto'}" style="margin-top:6px">
+        <label style="margin-top:0">¿Cuánto se tiró? (${u})</label><input type="number" step="any" min="0" class="prev-merma-cant" value="${tirar}">
         <label>Motivo</label><input type="text" class="prev-merma-motivo" list="prod-motivos" value="${vencido ? 'Venció' : ''}" placeholder="Ej: venció, se arruinó, sobrante">
       </div></div>`;
   }).join('');
@@ -4189,7 +4307,8 @@ async function actualizarBadgeAlertas() {
     if (e1) throw e1;
     const recetas = await traerTodo(() => sb.from('recetas').select('id,categoria_carta,costo_total_calculado,precio_venta_sugerido').order('id'));
     const bajos = recetas.filter(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(r); }).length;
-    const total = (aumentos || 0) + bajos;
+    const { count: faltantes, error: e3 } = await sb.from('produccion_faltantes').select('id', { count: 'exact', head: true }).is('visto_el', null);
+    const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0));
     badge.textContent = total;
     badge.classList.toggle('oculto', total === 0);
   } catch (e) {
@@ -4264,10 +4383,37 @@ async function cargarAlertas() {
     }
     document.getElementById('alertas-aumentos-n').textContent = '(' + contA.querySelectorAll('.alerta-item').length + ')';
     document.getElementById('alertas-margen-n').textContent = '(' + contM.querySelectorAll('.alerta-item').length + ')';
+    await cargarAlertasFaltantes();
   } catch (e) {
     contA.innerHTML = `<div class="estado-box estado-error">${e.message}</div>`;
     contM.innerHTML = '';
   }
+}
+
+// Faltantes de producción: lo que respondieron en cocina cuando se vendió más de lo que se cargó.
+async function cargarAlertasFaltantes() {
+  const cont = document.getElementById('alertas-faltantes');
+  const { data, error } = await sb.from('produccion_faltantes')
+    .select('id,cantidad,unidad,motivo,detalle,created_at,produccion_items(nombre),usuarios!produccion_faltantes_creado_por_fkey(nombre)')
+    .is('visto_el', null).order('created_at', { ascending: false });
+  if (error) { cont.innerHTML = '<div class="aviso">Todavía no hay faltantes de producción.</div>'; document.getElementById('alertas-faltantes-n').textContent = '(0)'; return; }
+  document.getElementById('alertas-faltantes-n').textContent = '(' + (data || []).length + ')';
+  if (!data || !data.length) { cont.innerHTML = '<div class="aviso">No hay faltantes de producción pendientes. 👍</div>'; return; }
+  cont.innerHTML = data.map(f => `<div class="alerta-item">
+      <div class="nombre">${escaparHtml(f.produccion_items?.nombre || '(producto)')}</div>
+      <div class="sub"><span class="rojo">Faltaron ${prodCantBase(f.cantidad, f.unidad)}</span> · ${new Date(f.created_at).toLocaleDateString('es-AR')}${f.usuarios?.nombre ? ' · respondió ' + escaparHtml(f.usuarios.nombre) : ''}</div>
+      <div class="sub">Qué pasó: ${escaparHtml(PROD_MOTIVOS_FALTANTE[f.motivo] || f.motivo)}${f.detalle ? ' — ' + escaparHtml(f.detalle) : ''}</div>
+      <button type="button" class="secundario btn-faltante-visto" data-id="${f.id}">Visto</button>
+    </div>`).join('');
+  cont.querySelectorAll('.btn-faltante-visto').forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      const { error: e } = await sb.rpc('produccion_faltante_visto', { p_id: btn.dataset.id });
+      if (e) { alert('No se pudo marcar: ' + e.message); btn.disabled = false; return; }
+      await cargarAlertasFaltantes();
+      actualizarBadgeAlertas();
+    };
+  });
 }
 
 // ---------- Precios de insumos (carga manual por lista de precios) ----------
