@@ -3585,36 +3585,111 @@ document.getElementById('ventas-archivos').addEventListener('change', async (e) 
   info.innerHTML = partes.join('<br>');
 });
 
+// Sube ventas_detalle y/o movcaja (reemplaza lo cargado en esas fechas) y descuenta del stock lo vendido.
+// La usan el botón "Subir y reemplazar el período" y la carga automática desde Postberry.
+async function subirVentasPos(archivos, prog) {
+  for (const a of archivos) {
+    const nombre = a.tipo === 'detalle' ? 'ventas_detalle' : 'movcaja';
+    const fechas = a.filas.map(r => r.fecha).sort();
+    prog.textContent = `Preparando ${nombre}...`;
+    const { error: e0 } = await sb.rpc('pos_borrar_rango', { p_desde: fechas[0], p_hasta: fechas[fechas.length - 1], p_lineas: a.tipo === 'detalle', p_pagos: a.tipo === 'movcaja' });
+    if (e0) throw new Error(e0.message);
+    const rpc = a.tipo === 'detalle' ? 'pos_cargar_lineas' : 'pos_cargar_pagos';
+    for (let i = 0; i < a.filas.length; i += 300) {
+      prog.textContent = `Subiendo ${nombre}: ${Math.min(i + 300, a.filas.length)} de ${a.filas.length}...`;
+      const { error } = await sb.rpc(rpc, { p_filas: a.filas.slice(i, i + 300) });
+      if (error) throw new Error(error.message);
+    }
+  }
+  prog.textContent = '✅ Listo. Ventas cargadas.';
+  const res = { descontados: null, errorStock: null };
+  const detalle = archivos.find(a => a.tipo === 'detalle');
+  if (detalle && detalle.filas.length) {
+    const fechas = detalle.filas.map(r => r.fecha).sort();
+    try {
+      prog.textContent = 'Descontando del stock lo vendido...';
+      const { data: ap, error: eAp } = await sb.rpc('pos_aplicar_consumo', { p_desde: fechas[0], p_hasta: fechas[fechas.length - 1] });
+      if (eAp) throw new Error(eAp.message);
+      res.descontados = ap.descontados;
+      prog.innerHTML = `✅ Listo. Ventas cargadas y stock actualizado (${ap.descontados} descuentos). Revisá en <b>Descuento de stock por ventas</b> si quedó algo sin vincular.`;
+    } catch (eAp2) { res.errorStock = eAp2.message; prog.textContent = '✅ Ventas cargadas. (No se pudo descontar el stock: ' + eAp2.message + ')'; }
+  }
+  return res;
+}
+
+// ---------- Carga automática desde Postberry (sin archivos) ----------
+// La tarea diaria abre Postberry en el Chrome del administrador (con su sesión ya iniciada), toma las ventas y los cobros
+// de los últimos días que Postberry ya muestra en pantalla, y abre la app con #recibir-postberry. La app le avisa que está
+// lista y Postberry le manda los datos. Solo se aceptan datos que vengan de www.posberry.com y con la sesión de administrador.
+const ORIGEN_POSTBERRY = 'https://www.posberry.com';
+// Postberry manda las fechas en UTC; en la base se guardan en hora de Argentina (UTC-3), igual que en sus Excel.
+function fechaLocalPostberry(v) {
+  if (!v) return null;
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return null;
+  return new Date(d.getTime() - 3 * 3600000).toISOString().slice(0, 19);
+}
+const siPostberry = (v) => v === true || ['t', 's', 'si', 'true', '1'].includes(String(v || '').trim().toLowerCase());
+function convertirDetallePostberry(arr) {
+  return (arr || []).map(r => ({
+    venta_id: String(r.idVenta || ''), tipo: r.idTipoDoc || null, pv: numPos(r.idPV), numero: numPos(r.idNumDoc), fecha: fechaLocalPostberry(r.fDocumento),
+    total_venta: numPos(r.rTotBruto), anulado: siPostberry(r.bAnulado), producto: String(r.Producto || '').trim(),
+    familia: r.sFamilia ? String(r.sFamilia).trim() : null, proveedor: r.sProveedor || null, costo: numPos(r.rCostoU), precio_unit: numPos(r.rPrecioU),
+    cantidad: numPos(r.rCantidad), neto: numPos(r.rNeto), descuentos: numPos(r.rDescuentos), impuestos: numPos(r.rImpuestos)
+  })).filter(r => r.venta_id && r.fecha && r.producto);
+}
+function convertirMovCajaPostberry(arr) {
+  return (arr || []).map(r => ({
+    fecha: fechaLocalPostberry(r.fecha_movimiento), cond_pago: String(r.scondpago || '').trim().toUpperCase(), documento: r.id_tipo_doc || null,
+    pv: numPos(r.id_pv), numero: numPos(r.id_num_doc), importe: numPos(r.importe), tipo: r.tipo_movimiento || null, observacion: r.observacion || null
+  })).filter(r => r.fecha && r.cond_pago && r.importe != null);
+}
+function iniciarRecepcionPostberry() {
+  if (location.hash !== '#recibir-postberry' || !window.opener) return;
+  let ocupado = false;
+  window.addEventListener('message', async (ev) => {
+    if (ev.origin !== ORIGEN_POSTBERRY || !ev.data || ev.data.tipo !== 'gm-ventas-postberry' || ocupado) return;
+    ocupado = true;
+    const responder = (r) => { try { ev.source.postMessage(Object.assign({ tipo: 'gm-resultado' }, r), ORIGEN_POSTBERRY); } catch (e) {} };
+    const prog = document.getElementById('ventas-progreso');
+    try {
+      if (!USUARIO_ACTUAL || USUARIO_ACTUAL.rol !== 'admin') throw new Error('En la app no hay una sesión de administrador iniciada');
+      mostrarPantalla('ventas');
+      const detalle = convertirDetallePostberry(ev.data.detalle);
+      const pagos = convertirMovCajaPostberry(ev.data.movcaja);
+      if (!detalle.length && !pagos.length) throw new Error('Postberry no mandó ventas para esas fechas');
+      const archivos = [];
+      if (detalle.length) archivos.push({ tipo: 'detalle', filas: detalle });
+      if (pagos.length) archivos.push({ tipo: 'movcaja', filas: pagos });
+      const r = await subirVentasPos(archivos, prog);
+      const dias = detalle.map(x => x.fecha.slice(0, 10)).sort();
+      responder({ ok: true, lineas: detalle.length, ventas: new Set(detalle.map(x => x.venta_id)).size, pagos: pagos.length,
+        desde: dias[0] || null, hasta: dias[dias.length - 1] || null, descontados: r.descontados, error_stock: r.errorStock });
+      await cargarEstadoVentas(true);
+    } catch (e) {
+      prog.textContent = '⚠️ ' + e.message;
+      responder({ ok: false, error: e.message });
+    }
+    ocupado = false;
+  });
+  // Avisarle a Postberry cuando la app ya sabe quién inició sesión
+  const t0 = Date.now();
+  const espera = setInterval(() => {
+    if (USUARIO_ACTUAL || Date.now() - t0 > 30000) {
+      clearInterval(espera);
+      try { window.opener.postMessage({ tipo: 'gm-listo', rol: USUARIO_ACTUAL ? USUARIO_ACTUAL.rol : null }, ORIGEN_POSTBERRY); } catch (e) {}
+    }
+  }, 500);
+}
+iniciarRecepcionPostberry();
+
 document.getElementById('btn-ventas-subir').onclick = async () => {
   const prog = document.getElementById('ventas-progreso');
   if (!VENTAS_ARCHIVOS.length) { prog.textContent = 'Elegí primero los archivos.'; return; }
   const btn = document.getElementById('btn-ventas-subir');
   btn.disabled = true;
   try {
-    for (const a of VENTAS_ARCHIVOS) {
-      const nombre = a.tipo === 'detalle' ? 'ventas_detalle' : 'movcaja';
-      const fechas = a.filas.map(r => r.fecha).sort();
-      prog.textContent = `Preparando ${nombre}...`;
-      const { error: e0 } = await sb.rpc('pos_borrar_rango', { p_desde: fechas[0], p_hasta: fechas[fechas.length - 1], p_lineas: a.tipo === 'detalle', p_pagos: a.tipo === 'movcaja' });
-      if (e0) throw new Error(e0.message);
-      const rpc = a.tipo === 'detalle' ? 'pos_cargar_lineas' : 'pos_cargar_pagos';
-      for (let i = 0; i < a.filas.length; i += 300) {
-        prog.textContent = `Subiendo ${nombre}: ${Math.min(i + 300, a.filas.length)} de ${a.filas.length}...`;
-        const { error } = await sb.rpc(rpc, { p_filas: a.filas.slice(i, i + 300) });
-        if (error) throw new Error(error.message);
-      }
-    }
-    prog.textContent = '✅ Listo. Ventas cargadas.';
-    const detalle = VENTAS_ARCHIVOS.find(a => a.tipo === 'detalle');
-    if (detalle && detalle.filas.length) {
-      const fechas = detalle.filas.map(r => r.fecha).sort();
-      try {
-        prog.textContent = 'Descontando del stock lo vendido...';
-        const { data: ap, error: eAp } = await sb.rpc('pos_aplicar_consumo', { p_desde: fechas[0], p_hasta: fechas[fechas.length - 1] });
-        if (eAp) throw new Error(eAp.message);
-        prog.innerHTML = `✅ Listo. Ventas cargadas y stock actualizado (${ap.descontados} descuentos). Revisá en <b>Descuento de stock por ventas</b> si quedó algo sin vincular.`;
-      } catch (eAp2) { prog.textContent = '✅ Ventas cargadas. (No se pudo descontar el stock: ' + eAp2.message + ')'; }
-    }
+    await subirVentasPos(VENTAS_ARCHIVOS, prog);
     document.getElementById('ventas-archivos').value = '';
     document.getElementById('ventas-archivos-info').textContent = '';
     VENTAS_ARCHIVOS = [];
