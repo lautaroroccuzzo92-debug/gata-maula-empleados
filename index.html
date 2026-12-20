@@ -4,6 +4,34 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Gata Maula — Registro de Mercadería</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gata Maula">
+<meta name="theme-color" content="#A8D4E0">
+<style>
+  /* Recibos, certificados y aviso único */
+  .recibo{background:#fff; border:1px solid #ddd; border-radius:12px; padding:14px; color:#1a1a1a}
+  .recibo-cab{display:flex; justify-content:space-between; align-items:baseline; border-bottom:2px solid #1a1a1a; padding-bottom:6px; margin-bottom:8px}
+  .recibo-cab b{font-family:Georgia, serif; font-size:20px; letter-spacing:2px}
+  .recibo-dato{font-size:14px; margin:2px 0}
+  .recibo table{width:100%; border-collapse:collapse; margin-top:10px; font-size:14px}
+  .recibo td{padding:6px 2px; border-bottom:1px solid #eee; vertical-align:top}
+  .recibo td.num{text-align:right; white-space:nowrap}
+  .recibo tr.total td{border-top:2px solid #1a1a1a; border-bottom:0; font-weight:bold; font-size:16px}
+  .recibo .pie{font-size:12px; color:#6b6b6b; margin-top:10px}
+  .chip{display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600}
+  .chip-pend{background:#fff1c2; color:#7a5b00} .chip-ok{background:#d8f0dc; color:#1e5a28} .chip-no{background:#f6d6d6; color:#7a1f1f}
+  #aviso-unico{position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:80; display:flex; align-items:center; justify-content:center; padding:16px}
+  #aviso-unico .caja{background:#fff; border-radius:16px; max-width:480px; width:100%; max-height:88vh; overflow:auto; padding:18px; box-shadow:0 6px 30px rgba(0,0,0,.35)}
+  #zona-impresion{display:none}
+  @media print {
+    body > *:not(#zona-impresion){display:none !important}
+    #zona-impresion{display:block !important; padding:10px}
+    #zona-impresion .recibo{border:0}
+  }
+</style>
 <style>
   :root{
     --celeste:#A8D4E0;
@@ -259,6 +287,7 @@
     </div>
     <div class="saludo" id="saludo-texto"></div>
     <div id="avisos-sistema"></div>
+    <div id="avisos-recibos"></div>
 
     <div class="card" id="nav-otras-pantallas">
       <h2 class="section-title" style="margin-top:0">Otras pantallas</h2>
@@ -271,6 +300,8 @@
         <button class="cap-btn" id="btn-nav-pedidos"><span class="emoji">🛒</span>Pedidos<span class="badge-alertas oculto" id="badge-pedidos">0</span></button>
         <button class="cap-btn" id="btn-nav-produccion"><span class="emoji">🥣</span>Producción<span class="badge-alertas oculto" id="badge-produccion">0</span></button>
         <button class="cap-btn" id="btn-nav-horas"><span class="emoji">⏱️</span>Mis horas<span id="horas-home-total" style="display:block;font-size:12px;font-weight:600;color:var(--gris)"></span></button>
+        <button class="cap-btn" id="btn-nav-recibos"><span class="emoji">🧾</span>Mis recibos<span class="badge-alertas oculto" id="badge-recibos">0</span></button>
+        <button class="cap-btn" id="btn-nav-certificados"><span class="emoji">🩺</span>Certificados<span class="badge-alertas oculto" id="badge-certificados">0</span></button>
         <button class="cap-btn oculto" id="btn-nav-sueldos"><span class="emoji">💵</span>Sueldos</button>
         <button class="cap-btn oculto" id="btn-nav-ventas"><span class="emoji">📈</span>Ventas Postberry</button>
         <button class="cap-btn oculto" id="btn-nav-precios"><span class="emoji">🏷️</span>Insumos y precios</button>
@@ -1084,6 +1115,41 @@
     <button class="secundario" id="btn-volver-horas">Volver</button>
   </div>
 
+  <!-- PANTALLA: MIS RECIBOS (cada uno ve los suyos; el admin entra también desde Sueldos) -->
+  <div id="pantalla-recibos" class="oculto">
+    <h2 class="section-title" style="margin-top:0" id="recibos-titulo">🧾 Mis recibos</h2>
+    <div id="recibos-detalle"></div>
+    <div id="recibos-lista"></div>
+    <button class="secundario" id="btn-volver-recibos">Volver</button>
+  </div>
+
+  <!-- PANTALLA: CERTIFICADOS MÉDICOS -->
+  <div id="pantalla-certificados" class="oculto">
+    <h2 class="section-title" style="margin-top:0">🩺 Certificados médicos</h2>
+    <div class="card">
+      <b>Subir un certificado</b>
+      <div class="aviso" style="margin-top:6px">Subilo en PDF como máximo <b>48 horas después del último día de reposo</b>. Lautaro revisa la fecha, el motivo, los días u horas de reposo y la firma y matrícula del profesional. Si está todo bien, esos días se pagan como siempre.</div>
+      <div id="cert-persona-box" class="oculto">
+        <label>¿De quién es el certificado?</label>
+        <select id="cert-persona"></select>
+      </div>
+      <label>Certificado (PDF)</label>
+      <input type="file" id="cert-archivo" accept="application/pdf">
+      <button class="big" id="btn-cert-subir" style="margin-top:10px">Subir certificado</button>
+      <div id="cert-res"></div>
+    </div>
+    <div class="card oculto" id="cert-habilitar-box">
+      <b>Habilitar fuera de plazo</b>
+      <div class="sub">La persona elegida puede subir un certificado vencido durante las próximas 48 horas (una sola vez).</div>
+      <select id="cert-hab-persona" style="margin-top:6px"></select>
+      <button class="secundario" id="btn-cert-habilitar">Habilitar</button>
+      <div id="cert-hab-res"></div>
+    </div>
+    <h3>Certificados presentados</h3>
+    <div id="cert-lista"></div>
+    <button class="secundario" id="btn-volver-certificados">Volver</button>
+  </div>
+
   <!-- PANTALLA: SUELDOS (admin) -->
   <div id="pantalla-sueldos" class="oculto">
     <h2 class="section-title" style="margin-top:0">Sueldos</h2>
@@ -1093,6 +1159,27 @@
     <div id="sueldos-lista"></div>
     <div id="sueldos-acciones"></div>
     <div id="sueldos-aguinaldo"></div>
+    <details class="grupo-stock" id="adelantos-det" style="margin-top:14px">
+      <summary><span>💸 Adelantos de sueldo</span></summary>
+      <div class="grupo-stock-body">
+        <div class="aviso" style="margin-top:0">Se anota como egreso ADELANTOS el día que lo das, y se descuenta solo en el sueldo del mes (o dividido en cuotas). Si fue por transferencia, adjuntá el comprobante.</div>
+        <label>Persona</label>
+        <select id="adel-persona"></select>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Monto</label><input type="number" step="0.01" id="adel-monto"></div>
+          <div><label>Fecha</label><input type="date" id="adel-fecha"></div>
+          <div><label>Forma de pago</label><select id="adel-forma"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></div>
+          <div><label>Se descuenta en</label><select id="adel-cuotas">
+            <option value="1">1 sueldo</option><option value="2">2 sueldos</option><option value="3">3 sueldos</option><option value="4">4 sueldos</option><option value="6">6 sueldos</option>
+          </select></div>
+        </div>
+        <label>Desde el sueldo de</label>
+        <input type="month" id="adel-desde">
+        <button class="big" id="btn-adel-crear" style="margin-top:10px">Cargar adelanto</button>
+        <div id="adel-res"></div>
+        <div id="adel-lista" style="margin-top:10px"></div>
+      </div>
+    </details>
     <details class="grupo-stock" id="sueldos-hist-det" style="margin-top:14px">
       <summary><span>📒 Historial de sueldos y aguinaldos</span></summary>
       <div class="grupo-stock-body">
@@ -1175,6 +1262,10 @@
   <!-- PANTALLA: ALERTAS -->
   <div id="pantalla-alertas" class="oculto">
     <h2 class="section-title" style="margin-top:0">Alertas</h2>
+    <details class="grupo-stock" id="alertas-cert-det">
+      <summary><span>🩺 Certificados médicos para revisar <span class="grupo-cant" id="alertas-cert-n"></span></span></summary>
+      <div class="grupo-stock-body"><div id="alertas-cert"></div></div>
+    </details>
     <details class="grupo-stock">
       <summary><span>Aumentos de más de 7% <span class="grupo-cant" id="alertas-aumentos-n"></span></span></summary>
       <div class="grupo-stock-body">
@@ -1276,6 +1367,14 @@
     <h2 class="section-title" style="margin-top:0">Ajustes</h2>
     <div class="card">
       <div class="aviso" style="margin-top:0">No hay nada para configurar en el celular. La lectura de facturas y el asistente usan la clave de la IA guardada en el servidor, así que ya no hace falta cargarla acá.</div>
+    </div>
+    <div class="card oculto" id="card-push">
+      <h3 style="margin-top:0">🔔 Avisos en este celular</h3>
+      <div class="aviso" style="margin-top:0" id="push-estado">Te llega un aviso cuando alguien sube un certificado médico.</div>
+      <div class="aviso" id="push-iphone" style="display:none">En iPhone: primero abrí la app en Safari, tocá <b>Compartir</b> (el cuadrado con la flecha) → <b>Agregar a pantalla de inicio</b>. Después abrí Gata Maula desde ese ícono y tocá el botón de abajo.</div>
+      <button class="big" id="btn-push-activar" style="margin-top:10px">Activar avisos en este celular</button>
+      <button class="secundario" id="btn-push-probar">Mandar un aviso de prueba</button>
+      <div id="push-res"></div>
     </div>
     <div class="card oculto" id="card-respaldo">
       <h3 style="margin-top:0">💾 Copia de seguridad</h3>
@@ -1411,7 +1510,7 @@ function categoriasDisponibles() {
 }
 
 // ---------- Navegación entre pantallas ----------
-const pantallas = ['empleado','home','cargando','revision','resultado','desperdicio','recetas','caja','ingresos','stock','alertas','precios','calendario','eerr','pedidos','ventas','recetas-ver','produccion','horas','sueldos','contar','descuento','config'];
+const pantallas = ['empleado','home','cargando','revision','resultado','desperdicio','recetas','caja','ingresos','stock','alertas','precios','calendario','eerr','pedidos','ventas','recetas-ver','produccion','horas','sueldos','contar','descuento','config','recibos','certificados'];
 function mostrarPantalla(nombre) {
   pantallas.forEach(p => {
     document.getElementById('pantalla-' + p).classList.toggle('oculto', p !== nombre);
@@ -1513,12 +1612,18 @@ function irAHome() {
   actualizarHorasHome();
   actualizarVacaciones();
   actualizarAvisosSistema();
+  actualizarRecibosHome();
+  actualizarBadgeCertificados();
+  mostrarAvisoUnico();
+  irSegunUrl();
 }
 
 // ---------- Config ----------
 document.getElementById('btn-config').onclick = () => {
   const esAdmin = USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin';
   document.getElementById('card-respaldo').classList.toggle('oculto', !esAdmin);
+  document.getElementById('card-push').classList.toggle('oculto', !esAdmin);
+  if (esAdmin) prepararCardPush();
   let ultimo = '';
   try { ultimo = localStorage.getItem('gm_ultimo_respaldo') || ''; } catch (e) { /* sin almacenamiento local */ }
   document.getElementById('respaldo-ultimo').textContent = ultimo ? 'Última copia bajada desde este dispositivo: ' + ultimo : 'Todavía no bajaste ninguna copia desde este dispositivo.';
@@ -4093,7 +4198,8 @@ const ASISTENTE_IR = {
   caja: ['btn-nav-caja', 'Caja diaria'], ingresos: ['btn-nav-ingresos', 'Ingresos/Egresos'],
   precios: ['btn-nav-precios', 'Insumos y precios'], ventas: ['btn-nav-ventas', 'Ventas Postberry'], alertas: ['btn-nav-alertas', 'Alertas'],
   eerr: ['btn-nav-eerr', 'Estado de resultados'], calendario: ['btn-nav-calendario', 'Calendario de pagos'],
-  horas: ['btn-nav-horas', 'Mis horas'], sueldos: ['btn-nav-sueldos', 'Sueldos']
+  horas: ['btn-nav-horas', 'Mis horas'], sueldos: ['btn-nav-sueldos', 'Sueldos'],
+  recibos: ['btn-nav-recibos', 'Mis recibos'], certificados: ['btn-nav-certificados', 'Certificados']
 };
 
 function escaparHtml(t) {
@@ -4392,7 +4498,9 @@ async function actualizarBadgeAlertas() {
     const recetas = await traerTodo(() => sb.from('recetas').select('id,categoria_carta,costo_total_calculado,precio_venta_sugerido').order('id'));
     const bajos = recetas.filter(r => { const m = margenRealReceta(r); return m !== null && m < MARGEN_OBJETIVO_COMIDA && cuentaParaAlertaMargen(r); }).length;
     const { count: faltantes, error: e3 } = await sb.from('produccion_faltantes').select('id', { count: 'exact', head: true }).is('visto_el', null);
-    const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0));
+    let certs = 0;
+    try { const r = await sb.rpc('certificados_pendientes_n'); if (!r.error) certs = Number(r.data) || 0; } catch (e4) { /* todavía sin certificados */ }
+    const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0)) + certs;
     badge.textContent = total;
     badge.classList.toggle('oculto', total === 0);
   } catch (e) {
@@ -4402,6 +4510,7 @@ async function actualizarBadgeAlertas() {
 
 document.getElementById('btn-nav-alertas').onclick = async () => {
   mostrarPantalla('alertas');
+  cargarAlertasCertificados();
   await cargarAlertas();
 };
 document.getElementById('btn-volver-alertas').onclick = () => { irAHome(); };
@@ -7148,99 +7257,85 @@ async function cargarSueldos() {
   const lista = document.getElementById('sueldos-lista'), resumen = document.getElementById('sueldos-resumen'), acc = document.getElementById('sueldos-acciones');
   if (!ym) return;
   lista.innerHTML = 'Cargando...';
-  const { data, error } = await sb.rpc('sueldos_mes', { p_mes: ym + '-01' });
+  const [{ data, error }, rp] = await Promise.all([
+    sb.rpc('sueldos_mes', { p_mes: ym + '-01' }),
+    sb.rpc('sueldos_mes_pagos', { p_mes: ym + '-01' })
+  ]);
   if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; resumen.innerHTML = ''; acc.innerHTML = ''; return; }
+  const pagos = (rp && !rp.error && rp.data) || {};
   const filas = data.filas || [], conf = data.estado === 'confirmado';
-  const suma = (k) => filas.reduce((s, f) => s + Number(f[k] || 0), 0);
-  resumen.innerHTML = `<div class="desglose-fila"><span>${etiquetaMes(ym)} ${conf ? '· 🔒 confirmado' : '· abierto'}</span><span></span></div>
-    <div class="desglose-fila"><span>Total a pagar</span><span><b id="sj-sum-neto">${fmtPesos(suma('neto'))}</b></span></div>
-    <div class="desglose-fila"><span>Por transferencia</span><span id="sj-sum-tr">${fmtPesos(suma('transferencia'))}</span></div>
-    <div class="desglose-fila"><span>En efectivo (lo que resta de cada sueldo)</span><span id="sj-sum-efe">${fmtPesos(suma('efectivo'))}</span></div>`;
+  const totalDe = (f) => { const p = pagos[f.empleado_id] || {}; return p.pago ? Number(p.pago.total) : (p.detalle ? Number(p.detalle.total) : Number(f.neto) || 0); };
+  const totalMes = filas.reduce((s, f) => s + totalDe(f), 0);
+  const pagado = filas.reduce((s, f) => s + ((pagos[f.empleado_id] || {}).pago ? Number(pagos[f.empleado_id].pago.total) : 0), 0);
+  const nPag = filas.filter(f => (pagos[f.empleado_id] || {}).pago).length;
+  resumen.innerHTML = `<div class="desglose-fila"><span>${etiquetaMes(ym)} ${conf ? '· 🔒 horas cerradas' : '· abierto'}</span><span></span></div>
+    <div class="desglose-fila"><span>Total a pagar</span><span><b>${fmtPesosExacto(totalMes)}</b></span></div>
+    <div class="desglose-fila"><span>Ya pagado (${nPag} de ${filas.length})</span><span>${fmtPesosExacto(pagado)}</span></div>
+    <div class="desglose-fila"><span>Falta pagar</span><span>${fmtPesosExacto(totalMes - pagado)}</span></div>`;
   lista.innerHTML = filas.map(f => {
     const dis = conf ? 'disabled' : '';
-    return `<div class="card" data-emp="${f.empleado_id}" data-bruto="${Number(f.bruto) || 0}" data-neto="${Number(f.neto) || 0}" data-tr="${Number(f.transferencia) || 0}" data-efe="${Number(f.efectivo) || 0}" style="margin-top:10px">
-      <div class="desglose-fila"><span><b>${escaparHtml(f.nombre)}</b></span><span><b class="sj-neto">${fmtPesos(f.neto)}</b></span></div>
+    const pp = pagos[f.empleado_id] || {}, det = pp.detalle || {}, pago = pp.pago;
+    const adel = Number(det.adelanto) || 0;
+    return `<div class="card" data-emp="${f.empleado_id}" data-nombre="${escaparHtml(f.nombre)}" data-vdias="${det.vacaciones_dias != null ? det.vacaciones_dias : ''}" style="margin-top:10px">
+      <div class="desglose-fila"><span><b>${escaparHtml(f.nombre)}</b></span><span><b>${fmtPesosExacto(totalDe(f))}</b></span></div>
       <div class="sub">Horas: ${fmtHs(f.h_normales)}${Number(f.h_feriado) ? ` + ${fmtHs(f.h_feriado)} en feriado (doble)` : ''}${Number(f.h_licencia) ? ` + ${fmtHs(f.h_licencia)} de licencia` : ''}${f.abiertos ? ` · <span class="bajo-minimo">⚠️ ${f.abiertos} turno(s) sin salida</span>` : ''}</div>
-      <div class="sub">Sueldo por horas: ${fmtPesos(f.bruto)}${f.valor_hora == null ? ' · <span class="bajo-minimo">falta el valor hora</span>' : ''}</div>
-      <div style="display:flex;gap:8px;align-items:end;margin-top:6px">
+      <div class="sub">Sueldo por horas: ${fmtPesos(f.bruto)}${f.valor_hora == null ? ' · <span class="bajo-minimo">falta el valor hora</span>' : ''}${adel ? ` · adelanto a descontar: <b>${fmtPesosExacto(adel)}</b>` : ''}</div>
+      ${pago ? '' : `<div style="display:flex;gap:8px;align-items:end;margin-top:6px">
         <div style="flex:1"><label style="margin-top:0">Valor hora ($) desde este mes</label><input type="number" step="0.01" class="sv-valor" value="${f.valor_hora != null ? f.valor_hora : ''}" ${dis}></div>
         ${conf ? '' : '<button type="button" class="secundario btn-sv-valor" style="width:auto;padding:10px 12px;margin:0">Guardar valor</button>'}
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label>Aguinaldo${[6, 12].includes(Number(ym.slice(5, 7))) && !conf ? ' <a href="#" class="btn-sj-ag-sug" style="font-size:12px">calcular</a>' : ''}</label><input type="number" step="0.01" class="sj-ag" value="${Number(f.aguinaldo) || ''}" ${dis}></div>
         <div><label>Vacaciones${conf ? '' : ' <a href="#" class="btn-sj-va-sug" style="font-size:12px">calcular</a>'}</label><input type="number" step="0.01" class="sj-va" value="${Number(f.vacaciones) || ''}" ${dis}></div>
+        <div><label>Días de vacaciones</label><input type="number" step="0.5" class="sj-vd" value="${det.vacaciones_dias != null ? det.vacaciones_dias : ''}" ${dis}></div>
         <div><label>Bono por rendimiento</label><input type="number" step="0.01" class="sj-bo" value="${Number(f.bono) || ''}" ${dis}></div>
-        <div><label>Descuentos / adelantos</label><input type="number" step="0.01" class="sj-de" value="${Number(f.descuentos) || ''}" ${dis}></div>
-        <div><label>Por transferencia</label><input type="number" step="0.01" class="sj-tr" value="${Number(f.transferencia) || ''}" ${dis}></div>
+        <div><label>Otros descuentos</label><input type="number" step="0.01" class="sj-de" value="${Number(f.descuentos) || ''}" ${dis}></div>
       </div>
-      <div class="sub">En efectivo (sueldo menos transferencia): <b class="sj-efe">${fmtPesos(f.efectivo)}</b> <span class="sj-sin-guardar bajo-minimo"></span></div>
-      <label>Nota</label><input type="text" class="sj-nota" value="${f.nota ? escaparHtml(f.nota).replace(/"/g, '&quot;') : ''}" ${dis}>
+      <label>Nota (solo la ves vos)</label><input type="text" class="sj-nota" value="${f.nota ? escaparHtml(f.nota).replace(/"/g, '&quot;') : ''}" ${dis}>`}
       <div class="sj-res"></div>
-      ${conf ? '' : '<button type="button" class="secundario btn-sj-guardar" style="margin-top:8px">Guardar ajustes</button>'}
+      ${!conf ? '<button type="button" class="secundario btn-sj-guardar" style="margin-top:8px">Guardar ajustes</button>' : ''}
+      ${pago ? htmlPagoHecho(pago) : (conf ? htmlFormPago(totalDe(f)) : '')}
       <button type="button" class="secundario btn-sj-turnos" data-nombre="${escaparHtml(f.nombre)}">Ver turnos y cargar licencia</button>
     </div>`;
   }).join('') || '<div class="aviso">No hay horas anotadas en este mes.</div>';
 
   lista.querySelectorAll('.card').forEach(card => {
     const emp = card.dataset.emp;
-    const val = (c) => Number(card.querySelector(c).value || 0);
+    const f = filas.find(x => x.empleado_id === emp) || {};
+    const val = (c) => { const el = card.querySelector(c); return el ? Number(el.value || 0) : 0; };
     const res = card.querySelector('.sj-res');
+    const err = (m) => { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(m)}</div>`; };
     const g = card.querySelector('.btn-sj-guardar');
-    // El efectivo se recalcula mientras se escribe: sueldo (con aguinaldo, vacaciones y bono, menos descuentos) menos lo transferido.
-    const refrescarEfectivo = () => {
-      const neto = (Number(card.dataset.bruto) || 0) + val('.sj-ag') + val('.sj-va') + val('.sj-bo') - val('.sj-de');
-      const tr = val('.sj-tr');
-      const efe = neto - tr;
-      card.dataset.neto = neto; card.dataset.tr = tr; card.dataset.efe = efe;
-      card.querySelector('.sj-neto').textContent = fmtPesos(neto);
-      const el = card.querySelector('.sj-efe');
-      el.textContent = fmtPesos(efe);
-      el.style.color = efe < 0 ? 'var(--rojo, #c0392b)' : '';
-      card.querySelector('.sj-sin-guardar').textContent = efe < 0 ? '· la transferencia es mayor al sueldo' : '· sin guardar';
-      const sumar = (k) => Array.from(lista.querySelectorAll('.card')).reduce((s, c) => s + (Number(c.dataset[k]) || 0), 0);
-      document.getElementById('sj-sum-neto').textContent = fmtPesos(sumar('neto'));
-      document.getElementById('sj-sum-tr').textContent = fmtPesos(sumar('tr'));
-      document.getElementById('sj-sum-efe').textContent = fmtPesos(sumar('efe'));
-    };
-    ['.sj-ag', '.sj-va', '.sj-bo', '.sj-de', '.sj-tr'].forEach(c => card.querySelector(c).addEventListener('input', refrescarEfectivo));
     if (g) g.onclick = async () => {
-      const { error: e } = await sb.rpc('sueldos_ajuste_guardar', { p_mes: ym + '-01', p_empleado: emp, p_aguinaldo: val('.sj-ag'), p_vacaciones: val('.sj-va'), p_bono: val('.sj-bo'), p_descuentos: val('.sj-de'), p_transferencia: val('.sj-tr'), p_nota: card.querySelector('.sj-nota').value });
-      if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
+      const { error: e } = await sb.rpc('sueldos_ajuste_guardar', { p_mes: ym + '-01', p_empleado: emp, p_aguinaldo: Number(f.aguinaldo) || 0, p_vacaciones: val('.sj-va'), p_bono: val('.sj-bo'), p_descuentos: val('.sj-de'), p_transferencia: Number(f.transferencia) || 0, p_nota: card.querySelector('.sj-nota').value });
+      if (e) { err(e.message); return; }
+      const vd = card.querySelector('.sj-vd').value;
+      const { error: e2 } = await sb.rpc('sueldos_vacaciones_dias_guardar', { p_mes: ym + '-01', p_empleado: emp, p_dias: vd === '' ? null : Number(vd) });
+      if (e2) { err(e2.message); return; }
       cargarSueldos();
-    };
-    const sug = card.querySelector('.btn-sj-ag-sug');
-    if (sug) sug.onclick = async (ev) => {
-      ev.preventDefault();
-      const { data: ag, error: e } = await sb.rpc('sueldos_aguinaldo_sugerido', { p_mes: ym + '-01' });
-      if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
-      const mio = (ag || []).find(x => x.empleado_id === emp);
-      if (!mio) { res.innerHTML = '<div class="aviso">No pude calcular el aguinaldo de esta persona.</div>'; return; }
-      if (Number(mio.ya_pagado) > 0) { res.innerHTML = `<div class="aviso">✅ Ya tiene el aguinaldo de este semestre registrado (${fmtPesosExacto(mio.ya_pagado)}). No lo cargues de nuevo acá.</div>`; return; }
-      card.querySelector('.sj-ag').value = mio.aguinaldo;
-      refrescarEfectivo();
-      res.innerHTML = `<div class="aviso">Aguinaldo sugerido: 50% de ${fmtPesos(mio.mejor_mes)} (lo que más cobró: ${etiquetaMes(String(mio.mes_mejor).slice(0, 7))})${mio.dias < mio.dias_semestre ? ` × ${mio.dias}/${mio.dias_semestre} días` : ''} = ${fmtPesosExacto(mio.aguinaldo)}. Revisalo y tocá "Guardar ajustes".</div>`;
     };
     const vsug = card.querySelector('.btn-sj-va-sug');
     if (vsug) vsug.onclick = async (ev) => {
       ev.preventDefault();
       const { data: vs, error: e } = await sb.rpc('sueldos_vacaciones_sugerida', { p_mes: ym + '-01' });
-      if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
+      if (e) { err(e.message); return; }
       const mio = (vs || []).find(x => x.empleado_id === emp);
       if (!mio || mio.dias == null) { res.innerHTML = '<div class="aviso">Falta la fecha de ingreso de esta persona (Mis horas → Personal → Editar) para saber cuántos días le corresponden.</div>'; return; }
       if (mio.valor_hora == null) { res.innerHTML = '<div class="aviso">Falta el valor hora de esta persona.</div>'; return; }
+      if (!(Number(mio.prom_horas_dia) > 0)) { res.innerHTML = '<div class="aviso">No hay horas trabajadas en los 6 meses anteriores para sacar el promedio.</div>'; return; }
       const txt = prompt(`${mio.nombre}: le corresponden ${mio.dias} días${mio.proporcional ? ' (proporcional a los días trabajados)' : ''}. ¿Cuántos días de vacaciones se pagan este mes?`, mio.dias);
       if (txt === null) return;
       const dias = Number(String(txt).replace(',', '.'));
       if (!(dias >= 0)) return;
-      const monto = Math.round(Number(mio.valor_hora) * Number(mio.prom_horas_dia) * dias);
+      const hDia = Number(mio.horas_6m) / Number(mio.dias_6m);
+      const monto = Math.round(Number(mio.valor_hora) * hDia * dias * 100) / 100;
       card.querySelector('.sj-va').value = monto;
-      refrescarEfectivo();
-      res.innerHTML = `<div class="aviso">Vacaciones sugeridas: ${fmtPesos(mio.valor_hora)} por hora × ${Number(mio.prom_horas_dia).toLocaleString('es-AR')} horas promedio por día × ${dias} días = ${fmtPesos(monto)}. Revisalo y tocá "Guardar ajustes".</div>`;
+      card.querySelector('.sj-vd').value = dias;
+      res.innerHTML = `<div class="aviso">Últimos 6 meses: ${fmtHs(mio.horas_6m)} en ${mio.dias_6m} días = ${hDia.toLocaleString('es-AR', { maximumFractionDigits: 2 })} h por día × ${dias} días = ${(hDia * dias).toLocaleString('es-AR', { maximumFractionDigits: 2 })} h × ${fmtPesos(mio.valor_hora)} = <b>${fmtPesosExacto(monto)}</b>. Revisalo y tocá "Guardar ajustes".</div>`;
     };
     const gv = card.querySelector('.btn-sv-valor');
     if (gv) gv.onclick = async () => {
       const { error: e } = await sb.rpc('empleado_tarifa_guardar', { p_empleado: emp, p_desde: ym + '-01', p_valor: val('.sv-valor') });
-      if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
+      if (e) { err(e.message); return; }
       cargarSueldos();
     };
     card.querySelector('.btn-sj-turnos').onclick = async (ev) => {
@@ -7249,28 +7344,597 @@ async function cargarSueldos() {
       document.getElementById('horas-equipo-det').open = true;
       abrirPersonaHoras(emp, ev.target.dataset.nombre);
     };
+    activarFormPago(card, async (fecha, tr) => {
+      const { data: r, error: e } = await sb.rpc('sueldo_pagar', { p_mes: ym + '-01', p_empleado: emp, p_fecha: fecha, p_transferencia: tr });
+      if (e) throw e;
+      return r.id;
+    }, `el sueldo de ${card.dataset.nombre} (${etiquetaMes(ym)})`, cargarSueldos);
+    activarPagoHecho(card, cargarSueldos);
   });
 
   acc.innerHTML = conf
-    ? '<button class="secundario" id="btn-sueldos-reabrir">🔓 Reabrir el mes</button><div class="aviso">Al reabrir se borran las filas de PERSONAL que se cargaron en Ingresos y egresos al confirmar, y se vuelven a cargar cuando confirmes de nuevo.</div>'
-    : (filas.length ? '<button class="big" id="btn-sueldos-confirmar">✅ Confirmar mes y cargar en Ingresos/Egresos</button><div class="aviso">Carga una fila PERSONAL en efectivo y otra por banco con fecha del último día del mes. Las cargas sociales se siguen anotando aparte.</div>' : '');
+    ? `<button class="secundario" id="btn-sueldos-reabrir">🔓 Reabrir las horas del mes</button><div class="aviso">Solo se puede reabrir si todavía no pagaste a nadie de este mes (o si anulás esos pagos).</div>`
+    : (filas.length ? '<button class="big" id="btn-sueldos-confirmar">🔒 Cerrar horas del mes</button><div class="aviso">Cierra las horas para que nadie las cambie. Después pagás a cada uno con "Marcar pagado": ahí se carga el egreso PERSONAL (con fecha del último día del mes) y cada uno ve su recibo en la app.</div>' : '');
   const bc = document.getElementById('btn-sueldos-confirmar');
   if (bc) bc.onclick = async () => {
-    if (!confirm(`¿Confirmar los sueldos de ${etiquetaMes(ym)} por ${fmtPesos(suma('neto'))}? Después nadie puede cambiar las horas de ese mes.`)) return;
+    if (!confirm(`¿Cerrar las horas de ${etiquetaMes(ym)}? Después nadie las puede cambiar (salvo que reabras el mes).`)) return;
     const { error: e } = await sb.rpc('sueldos_confirmar_mes', { p_mes: ym + '-01' });
     if (e) { acc.insertAdjacentHTML('afterbegin', `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`); return; }
     cargarSueldos();
   };
   const br = document.getElementById('btn-sueldos-reabrir');
   if (br) br.onclick = async () => {
-    if (!confirm('¿Reabrir el mes? Se borran las filas de PERSONAL cargadas al confirmar.')) return;
+    if (!confirm('¿Reabrir las horas del mes?')) return;
     const { error: e } = await sb.rpc('sueldos_reabrir_mes', { p_mes: ym + '-01' });
     if (e) { alert(e.message); return; }
     cargarSueldos();
   };
   cargarAguinaldoPanel(ym);
   cargarHistorialPersonas();
+  cargarAdelantos();
 }
+
+// ---------- Pagos (sueldo y aguinaldo): formulario, comprobantes y recibo ----------
+function htmlFormPago(total) {
+  return `<div class="form-pago" data-total="${total}" style="border-top:1px dashed #ccc;margin-top:10px;padding-top:6px">
+    <b>💸 Pagar ${fmtPesosExacto(total)}</b>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label>Fecha del pago</label><input type="date" class="fp-fecha" value="${new Date().toLocaleDateString('sv-SE')}"></div>
+      <div><label>Cómo se paga</label><select class="fp-forma"><option value="tr">Todo por transferencia</option><option value="ef">Todo en efectivo</option><option value="mix">Una parte de cada uno</option></select></div>
+    </div>
+    <div class="fp-mix" style="display:none"><label>Por transferencia (el resto, en efectivo)</label><input type="number" step="0.01" class="fp-tr"></div>
+    <label>Comprobantes de transferencia (PDF, podés elegir varios)</label>
+    <input type="file" class="fp-arch" accept="application/pdf" multiple>
+    <div class="fp-res"></div>
+    <button type="button" class="big fp-pagar" style="margin-top:8px">Marcar pagado</button>
+  </div>`;
+}
+
+function activarFormPago(card, pagar, que, recargar) {
+  const fp = card.querySelector('.form-pago');
+  if (!fp) return;
+  const forma = fp.querySelector('.fp-forma'), res = fp.querySelector('.fp-res');
+  forma.onchange = () => { fp.querySelector('.fp-mix').style.display = forma.value === 'mix' ? '' : 'none'; };
+  fp.querySelector('.fp-pagar').onclick = async (ev) => {
+    const total = Number(fp.dataset.total) || 0;
+    const fecha = fp.querySelector('.fp-fecha').value;
+    const tr = forma.value === 'tr' ? total : forma.value === 'ef' ? 0 : Number(fp.querySelector('.fp-tr').value || 0);
+    const archivos = Array.from(fp.querySelector('.fp-arch').files || []);
+    if (!fecha) { res.innerHTML = '<div class="estado-box estado-error">Poné la fecha del pago.</div>'; return; }
+    if (tr < 0 || tr > total) { res.innerHTML = '<div class="estado-box estado-error">La transferencia no puede ser mayor que el total.</div>'; return; }
+    if (archivos.some(a => a.type !== 'application/pdf')) { res.innerHTML = '<div class="estado-box estado-error">Los comprobantes tienen que ser PDF.</div>'; return; }
+    const txtForma = tr === total ? 'todo por transferencia' : tr === 0 ? 'todo en efectivo' : `${fmtPesosExacto(tr)} por transferencia y ${fmtPesosExacto(total - tr)} en efectivo`;
+    if (!confirm(`¿Marcar pagado ${que}: ${fmtPesosExacto(total)}, ${txtForma}, con fecha ${fecha.split('-').reverse().join('/')}?${tr > 0 && !archivos.length ? '\n\nTodavía no elegiste el comprobante: lo podés subir después.' : ''}`)) return;
+    ev.target.disabled = true;
+    res.innerHTML = '<div class="aviso">Guardando...</div>';
+    try {
+      const id = await pagar(fecha, tr);
+      for (const a of archivos) await subirComprobante('pago', id, a);
+      recargar();
+    } catch (e) {
+      ev.target.disabled = false;
+      res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message || String(e))}</div>`;
+    }
+  };
+}
+
+function htmlArchivos(archivos) {
+  return (archivos || []).map(a => `<div class="sub">📄 <a href="#" class="ver-doc" data-path="${escaparHtml(a.path)}">${escaparHtml(a.nombre || 'comprobante.pdf')}</a></div>`).join('');
+}
+
+function htmlPagoHecho(p) {
+  const forma = Number(p.transferencia) >= Number(p.total) ? 'por transferencia' : Number(p.transferencia) <= 0 ? 'en efectivo' : `${fmtPesosExacto(p.transferencia)} transferencia + ${fmtPesosExacto(p.efectivo)} efectivo`;
+  return `<div class="pago-hecho" data-pago="${p.id}" style="border-top:1px dashed #ccc;margin-top:10px;padding-top:6px">
+    <div><span class="chip chip-ok">✅ Pagado</span> ${String(p.fecha_pago).split('-').reverse().join('/')} · ${forma}${p.visto_el ? ' · 👀 lo vio' : ''}</div>
+    <div class="ph-arch">${htmlArchivos(p.archivos)}</div>
+    ${Number(p.transferencia) > 0 && !(p.archivos || []).length ? '<div class="sub bajo-minimo">Falta subir el comprobante de la transferencia.</div>' : ''}
+    <label>Agregar comprobante (PDF)</label>
+    <input type="file" class="ph-file" accept="application/pdf" multiple>
+    <div class="ph-res"></div>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="secundario ph-recibo" style="flex:1">🧾 Ver recibo</button>
+      <button type="button" class="secundario ph-anular" style="flex:1">Anular pago</button>
+    </div>
+  </div>`;
+}
+
+function activarPagoHecho(cont, recargar) {
+  cont.querySelectorAll('.pago-hecho').forEach(ph => {
+    const id = ph.dataset.pago, res = ph.querySelector('.ph-res');
+    ph.querySelector('.ph-file').onchange = async (ev) => {
+      const archivos = Array.from(ev.target.files || []);
+      if (!archivos.length) return;
+      if (archivos.some(a => a.type !== 'application/pdf')) { res.innerHTML = '<div class="estado-box estado-error">Tiene que ser PDF.</div>'; return; }
+      res.innerHTML = '<div class="aviso">Subiendo...</div>';
+      try { for (const a of archivos) await subirComprobante('pago', id, a); recargar(); }
+      catch (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message || String(e))}</div>`; }
+    };
+    ph.querySelector('.ph-recibo').onclick = () => abrirRecibo(id);
+    ph.querySelector('.ph-anular').onclick = async () => {
+      if (!confirm('¿Anular este pago? Se borran el recibo, los comprobantes y los egresos que se cargaron. Si tenía un adelanto descontado, vuelve a quedar pendiente.')) return;
+      const { data: r, error: e } = await sb.rpc('pago_anular', { p_id: id });
+      if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
+      const paths = (r && r.paths) || [];
+      if (paths.length) await sb.storage.from('documentos').remove(paths);
+      recargar();
+    };
+  });
+  activarVerDocs(cont);
+}
+
+function activarVerDocs(cont) {
+  cont.querySelectorAll('.ver-doc').forEach(a => {
+    a.onclick = (ev) => { ev.preventDefault(); abrirDocumento(a.dataset.path); };
+  });
+}
+
+async function abrirDocumento(path) {
+  const w = window.open('', '_blank');
+  const { data, error } = await sb.storage.from('documentos').createSignedUrl(path, 600);
+  if (error || !data) { if (w) w.close(); alert('No se pudo abrir el archivo: ' + (error ? error.message : '')); return; }
+  if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+}
+
+function nombreArchivoSeguro(n) {
+  return String(n || 'archivo.pdf').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'archivo.pdf';
+}
+
+async function subirComprobante(tipo, refId, archivo) {
+  const carpeta = tipo === 'pago' ? 'pagos' : 'adelantos';
+  const path = `${carpeta}/${refId}/${Date.now()}-${nombreArchivoSeguro(archivo.name)}`;
+  const { error } = await sb.storage.from('documentos').upload(path, archivo, { contentType: 'application/pdf', upsert: false });
+  if (error) throw new Error('No se pudo subir ' + archivo.name + ': ' + error.message);
+  const { error: e2 } = await sb.rpc('documento_registrar', { p_tipo: tipo, p_ref: refId, p_path: path, p_nombre: archivo.name });
+  if (e2) throw e2;
+}
+
+// ---------- Recibo ----------
+function fechaDMA(iso) { return iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : ''; }
+function mesLargo(iso) { const s = String(iso).slice(0, 7); return MESES_ES[Number(s.slice(5, 7)) - 1] + ' ' + s.slice(0, 4); }
+
+function htmlRecibo(r, imprimir) {
+  const fila = (a, b, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${a}</td><td class="num">${b}</td></tr>`;
+  let filas = '';
+  if (r.tipo === 'sueldo') {
+    filas += fila('Básico por hora', fmtPesosExacto(r.valor_hora));
+    filas += fila('Horas trabajadas en el mes<div class="sub">los feriados ya están contados dobles</div>', Number(r.horas).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' h');
+    filas += fila('Total básico (básico por hora × horas)', fmtPesosExacto(r.basico));
+    if (Number(r.vacaciones)) filas += fila(`Vacaciones${r.vacaciones_dias ? ` (${Number(r.vacaciones_dias).toLocaleString('es-AR')} días)` : ''}`, fmtPesosExacto(r.vacaciones));
+    if (Number(r.bono)) filas += fila('Bono', fmtPesosExacto(r.bono));
+    if (Number(r.adelanto)) filas += fila('Adelanto', '− ' + fmtPesosExacto(r.adelanto));
+    if (Number(r.otros_descuentos)) filas += fila('Otros descuentos', '− ' + fmtPesosExacto(r.otros_descuentos));
+  } else {
+    filas += fila(`Mes que más cobraste: ${r.aguinaldo_mejor_mes ? mesLargo(r.aguinaldo_mejor_mes) : ''}`, fmtPesosExacto(r.aguinaldo_mejor_monto));
+    filas += fila('50% de ese mes', fmtPesosExacto(Number(r.aguinaldo_mejor_monto) / 2));
+    if (r.aguinaldo_dias && r.aguinaldo_dias < r.aguinaldo_dias_semestre) filas += fila(`Proporcional a los días trabajados en el semestre`, `${r.aguinaldo_dias} de ${r.aguinaldo_dias_semestre} días`);
+  }
+  filas += fila('TOTAL A COBRAR', fmtPesosExacto(r.total), 'total');
+  const tr = Number(r.transferencia) || 0, ef = Number(r.efectivo) || 0;
+  const titulo = r.tipo === 'sueldo' ? 'Recibo de sueldo' : 'Recibo de aguinaldo';
+  const periodo = r.tipo === 'sueldo' ? `Mes trabajado: <b>${mesLargo(r.mes)}</b>` : `Aguinaldo: <b>${Number(String(r.mes).slice(5, 7)) === 6 ? '1er' : '2do'} semestre ${String(r.mes).slice(0, 4)}</b>`;
+  return `<div class="recibo">
+    <div class="recibo-cab"><b>GATA MAULA</b><span>${titulo}</span></div>
+    <div class="recibo-dato">Nombre: <b>${escaparHtml(r.nombre || '')}</b></div>
+    <div class="recibo-dato">${periodo}</div>
+    <div class="recibo-dato">Fecha de pago: <b>${fechaDMA(r.fecha_pago)}</b></div>
+    <table>${filas}</table>
+    <table>
+      ${tr ? fila('Pagado por transferencia', fmtPesosExacto(tr)) : ''}
+      ${ef ? fila('Pagado en efectivo', fmtPesosExacto(ef)) : ''}
+    </table>
+    ${(r.archivos || []).length ? `<div class="pie">Comprobantes adjuntos: ${imprimir ? (r.archivos || []).map(a => escaparHtml(a.nombre || 'comprobante.pdf')).join(', ') : htmlArchivos(r.archivos)}</div>` : (tr ? '<div class="pie">El comprobante de la transferencia todavía no está subido.</div>' : '')}
+  </div>`;
+}
+
+async function abrirRecibo(id) {
+  mostrarPantalla('recibos');
+  const det = document.getElementById('recibos-detalle');
+  document.getElementById('recibos-lista').innerHTML = '';
+  det.innerHTML = 'Cargando...';
+  const { data: r, error } = await sb.rpc('recibo_obtener', { p_id: id });
+  if (error) { det.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  mostrarRecibo(r, true);
+}
+
+function mostrarRecibo(r, volverASueldos) {
+  const det = document.getElementById('recibos-detalle');
+  det.innerHTML = htmlRecibo(r) + `<div style="display:flex;gap:8px;margin-top:8px">
+      <button type="button" class="secundario" id="btn-recibo-pdf" style="flex:1">⬇️ Descargar / imprimir PDF</button>
+      <button type="button" class="secundario" id="btn-recibo-cerrar" style="flex:1">${volverASueldos ? 'Volver a Sueldos' : 'Ver todos'}</button></div>`;
+  activarVerDocs(det);
+  document.getElementById('btn-recibo-pdf').onclick = () => imprimirRecibo(r);
+  document.getElementById('btn-recibo-cerrar').onclick = () => volverASueldos ? abrirSueldos() : cargarMisRecibos();
+  window.scrollTo(0, 0);
+  if (!r.visto_el) sb.rpc('recibo_visto', { p_id: r.id }).then(() => actualizarRecibosHome());
+}
+
+function imprimirRecibo(r) {
+  let z = document.getElementById('zona-impresion');
+  if (!z) { z = document.createElement('div'); z.id = 'zona-impresion'; document.body.appendChild(z); }
+  z.innerHTML = htmlRecibo(r, true);
+  const t = document.title;
+  document.title = `Recibo ${r.tipo} ${String(r.mes).slice(0, 7)} ${r.nombre || ''}`;
+  setTimeout(() => { window.print(); document.title = t; }, 50);
+}
+
+// ---------- Mis recibos ----------
+async function cargarMisRecibos() {
+  mostrarPantalla('recibos');
+  const det = document.getElementById('recibos-detalle'), lista = document.getElementById('recibos-lista');
+  det.innerHTML = '';
+  lista.innerHTML = 'Cargando...';
+  const { data, error } = await sb.rpc('recibos_listar', {});
+  if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  if (data.sin_empleado) {
+    lista.innerHTML = `<div class="aviso">Este usuario no está vinculado a una persona del personal, así que no tiene recibos.${USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin' ? ' Los recibos de cada uno los ves en Sueldos (botón "🧾 Ver recibo" de cada pago).' : ''}</div>`;
+    return;
+  }
+  const recibos = data.recibos || [], adel = data.adelantos || [];
+  lista.innerHTML = (adel.length ? `<div class="card"><b>💸 Adelantos a descontar</b>${adel.map(a => `<div class="desglose-fila"><span>Adelanto del ${fechaDMA(a.fecha)}${a.cuotas > 1 ? ` (${fmtPesosExacto(a.monto)} en ${a.cuotas} cuotas)` : ''} · se descuenta en ${mesLargo(a.mes)}</span><span>${fmtPesosExacto(a.cuota)}</span></div>`).join('')}</div>` : '')
+    + (recibos.length ? recibos.map((r, i) => `<div class="card recibo-item" data-i="${i}" style="cursor:pointer;margin-top:10px">
+        <div class="desglose-fila"><span><b>${r.tipo === 'sueldo' ? '💵 Sueldo ' + mesLargo(r.mes) : '🎁 Aguinaldo ' + (Number(String(r.mes).slice(5, 7)) === 6 ? '1er' : '2do') + ' semestre ' + String(r.mes).slice(0, 4)}</b>${r.visto_el ? '' : ' <span class="chip chip-pend">nuevo</span>'}</span><span><b>${fmtPesosExacto(r.total)}</b></span></div>
+        <div class="sub">Pagado el ${fechaDMA(r.fecha_pago)} · tocá para ver el recibo</div></div>`).join('')
+      : '<div class="aviso">Todavía no tenés recibos. Cuando se te pague el sueldo o el aguinaldo, vas a verlo acá.</div>');
+  lista.querySelectorAll('.recibo-item').forEach(el => { el.onclick = () => { mostrarRecibo(recibos[Number(el.dataset.i)], false); lista.innerHTML = ''; }; });
+}
+document.getElementById('btn-nav-recibos').onclick = () => cargarMisRecibos();
+document.getElementById('btn-volver-recibos').onclick = () => irAHome();
+
+async function actualizarRecibosHome() {
+  const cont = document.getElementById('avisos-recibos'), badge = document.getElementById('badge-recibos');
+  try {
+    const { data, error } = await sb.rpc('recibos_sin_ver');
+    if (error) throw error;
+    const nuevos = data || [];
+    badge.textContent = nuevos.length;
+    badge.classList.toggle('oculto', !nuevos.length);
+    cont.innerHTML = nuevos.map(r => `<div class="estado-box estado-ok aviso-recibo" data-id="${r.id}" style="cursor:pointer;margin-top:8px">💸 <b>¡Ya cobraste ${r.tipo === 'sueldo' ? 'el sueldo de ' + MESES_ES[Number(String(r.mes).slice(5, 7)) - 1].toLowerCase() : 'el aguinaldo'}!</b> ${fmtPesosExacto(r.total)} · Tocá para ver tu recibo.</div>`).join('');
+    cont.querySelectorAll('.aviso-recibo').forEach(el => { el.onclick = async () => {
+      const { data: r } = await sb.rpc('recibo_obtener', { p_id: el.dataset.id });
+      if (r) { mostrarPantalla('recibos'); document.getElementById('recibos-lista').innerHTML = ''; mostrarRecibo(r, false); }
+    }; });
+  } catch (e) { cont.innerHTML = ''; badge.classList.add('oculto'); }
+}
+
+// ---------- Adelantos (admin, en Sueldos) ----------
+let adelantosPersonasCargado = false;
+async function cargarAdelantos() {
+  const sel = document.getElementById('adel-persona'), lista = document.getElementById('adel-lista');
+  if (!adelantosPersonasCargado) {
+    const { data } = await sb.rpc('empleados_listar');
+    sel.innerHTML = '<option value="">Elegí una persona</option>' + (data || []).filter(e => e.activo && !e.casual).map(e => `<option value="${e.id}">${escaparHtml(e.nombre)}</option>`).join('');
+    document.getElementById('adel-fecha').value = new Date().toLocaleDateString('sv-SE');
+    document.getElementById('adel-desde').value = mesActualYM();
+    adelantosPersonasCargado = true;
+  }
+  const { data, error } = await sb.rpc('adelantos_listar');
+  if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  lista.innerHTML = (data || []).map(a => `<div class="adel-item" data-id="${a.id}" style="border-top:1px solid #eee;padding:8px 0">
+      <div class="desglose-fila"><span><b>${escaparHtml(a.nombre)}</b> · ${fechaDMA(a.fecha)} · ${a.forma}</span><span><b>${fmtPesosExacto(a.monto)}</b></span></div>
+      <div class="sub">${(a.cuotas || []).map(c => `${mesLargo(c.mes)}: ${fmtPesosExacto(c.monto)} ${c.descontada ? '✅ descontado' : '⏳ a descontar'}`).join(' · ')}</div>
+      ${htmlArchivos(a.archivos)}
+      ${a.forma === 'transferencia' && !(a.archivos || []).length ? '<div class="sub bajo-minimo">Falta el comprobante.</div>' : ''}
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="file" class="adel-file" accept="application/pdf" multiple style="flex:1">
+        ${(a.cuotas || []).some(c => c.descontada) ? '' : '<button type="button" class="secundario adel-anular" style="width:auto;margin:0;padding:8px 10px">Anular</button>'}
+      </div>
+    </div>`).join('') || '<div class="sub">No hay adelantos recientes.</div>';
+  activarVerDocs(lista);
+  lista.querySelectorAll('.adel-item').forEach(it => {
+    const id = it.dataset.id;
+    it.querySelector('.adel-file').onchange = async (ev) => {
+      try { for (const f of Array.from(ev.target.files || [])) { if (f.type !== 'application/pdf') throw new Error('Tiene que ser PDF.'); await subirComprobante('adelanto', id, f); } cargarAdelantos(); }
+      catch (e) { alert(e.message || e); }
+    };
+    const an = it.querySelector('.adel-anular');
+    if (an) an.onclick = async () => {
+      if (!confirm('¿Anular este adelanto? Se borra el egreso ADELANTOS y ya no se descuenta del sueldo.')) return;
+      const { data: r, error: e } = await sb.rpc('adelanto_anular', { p_id: id });
+      if (e) { alert(e.message); return; }
+      if ((r.paths || []).length) await sb.storage.from('documentos').remove(r.paths);
+      cargarAdelantos(); cargarSueldos();
+    };
+  });
+}
+document.getElementById('btn-adel-crear').onclick = async (ev) => {
+  const res = document.getElementById('adel-res');
+  const emp = document.getElementById('adel-persona').value, monto = Number(document.getElementById('adel-monto').value || 0);
+  const fecha = document.getElementById('adel-fecha').value, forma = document.getElementById('adel-forma').value;
+  const cuotas = Number(document.getElementById('adel-cuotas').value), desde = document.getElementById('adel-desde').value;
+  if (!emp || !(monto > 0) || !fecha || !desde) { res.innerHTML = '<div class="estado-box estado-error">Completá persona, monto, fecha y desde qué sueldo se descuenta.</div>'; return; }
+  const nombre = document.getElementById('adel-persona').selectedOptions[0].textContent;
+  if (!confirm(`¿Cargar un adelanto de ${fmtPesosExacto(monto)} a ${nombre} (${forma})? Se descuenta ${cuotas > 1 ? `en ${cuotas} sueldos desde ` : 'del sueldo de '}${etiquetaMes(desde)}.`)) return;
+  ev.target.disabled = true;
+  const { data, error } = await sb.rpc('adelanto_crear', { p_empleado: emp, p_fecha: fecha, p_monto: monto, p_forma: forma, p_cuotas: cuotas, p_mes_desde: desde + '-01' });
+  ev.target.disabled = false;
+  if (error) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(error.message)}</div>`; return; }
+  res.innerHTML = `<div class="estado-box estado-ok">✅ Adelanto cargado.${forma === 'transferencia' ? ' Subí el comprobante en la lista de abajo.' : ''}</div>`;
+  document.getElementById('adel-monto').value = '';
+  cargarAdelantos(); cargarSueldos();
+};
+
+// ---------- Certificados médicos ----------
+let CERT_PERSONAS = [];
+async function abrirCertificados() {
+  mostrarPantalla('certificados');
+  const esAdmin = USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin';
+  const { data } = await sb.rpc('certificado_personas');
+  CERT_PERSONAS = data || [];
+  const box = document.getElementById('cert-persona-box'), sel = document.getElementById('cert-persona');
+  const gestor = USUARIO_ACTUAL && ['admin', 'encargado'].includes(USUARIO_ACTUAL.rol);
+  box.classList.toggle('oculto', !gestor);
+  if (gestor) sel.innerHTML = '<option value="">Elegí la persona</option>' + CERT_PERSONAS.map(p => `<option value="${p.id}">${escaparHtml(p.nombre)}</option>`).join('');
+  document.getElementById('cert-habilitar-box').classList.toggle('oculto', !esAdmin);
+  if (esAdmin) document.getElementById('cert-hab-persona').innerHTML = '<option value="">Elegí la persona</option>' + CERT_PERSONAS.map(p => `<option value="${p.id}">${escaparHtml(p.nombre)}</option>`).join('');
+  if (!gestor && !CERT_PERSONAS.length) document.getElementById('cert-res').innerHTML = '<div class="aviso">Este usuario no está vinculado a una persona del personal. Pedile a un encargado que suba el certificado por vos.</div>';
+  else document.getElementById('cert-res').innerHTML = '';
+  cargarCertificados();
+}
+document.getElementById('btn-nav-certificados').onclick = () => abrirCertificados();
+document.getElementById('btn-volver-certificados').onclick = () => irAHome();
+
+document.getElementById('btn-cert-subir').onclick = async (ev) => {
+  const res = document.getElementById('cert-res');
+  const gestor = USUARIO_ACTUAL && ['admin', 'encargado'].includes(USUARIO_ACTUAL.rol);
+  const emp = gestor ? document.getElementById('cert-persona').value : (CERT_PERSONAS[0] || {}).id;
+  const archivo = (document.getElementById('cert-archivo').files || [])[0];
+  if (!emp) { res.innerHTML = `<div class="estado-box estado-error">${gestor ? 'Elegí de quién es el certificado.' : 'Tu usuario no está vinculado a una persona del personal.'}</div>`; return; }
+  if (!archivo) { res.innerHTML = '<div class="estado-box estado-error">Elegí el PDF del certificado.</div>'; return; }
+  if (archivo.type !== 'application/pdf') { res.innerHTML = '<div class="estado-box estado-error">El certificado tiene que estar en PDF. Si es una foto, podés pasarla a PDF desde el celular (Imprimir → compartir como PDF) o con un escáner.</div>'; return; }
+  if (archivo.size > 20 * 1024 * 1024) { res.innerHTML = '<div class="estado-box estado-error">El PDF pesa más de 20 MB.</div>'; return; }
+  ev.target.disabled = true;
+  res.innerHTML = '<div class="aviso">Subiendo y leyendo el certificado... (puede tardar unos segundos)</div>';
+  try {
+    const path = `certificados/${emp}/${Date.now()}-${nombreArchivoSeguro(archivo.name)}`;
+    const { error: eUp } = await sb.storage.from('documentos').upload(path, archivo, { contentType: 'application/pdf' });
+    if (eUp) throw new Error('No se pudo subir el archivo: ' + eUp.message);
+    const token = await tokenSesion();
+    const resp = await fetch('/api/certificado', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ empleado_id: emp, path, nombre_archivo: archivo.name })
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(d.error || 'No se pudo procesar el certificado');
+    const per = d.desde ? (d.desde === d.hasta ? `del ${fechaDMA(d.desde)}` : `del ${fechaDMA(d.desde)} al ${fechaDMA(d.hasta)}`) : '';
+    res.innerHTML = `<div class="estado-box estado-ok">✅ Certificado ${per} presentado. Lautaro lo va a revisar y vas a ver acá si quedó aprobado.${d.leido ? '' : ' (No se pudo leer automáticamente: lo revisa a mano.)'}${d.es_certificado === false ? ' ⚠️ Ojo: no parece un certificado médico.' : ''}</div>`;
+    document.getElementById('cert-archivo').value = '';
+    cargarCertificados();
+  } catch (e) {
+    res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message || String(e))}</div>`;
+  } finally { ev.target.disabled = false; }
+};
+
+document.getElementById('btn-cert-habilitar').onclick = async () => {
+  const emp = document.getElementById('cert-hab-persona').value, res = document.getElementById('cert-hab-res');
+  if (!emp) return;
+  const { error } = await sb.rpc('certificado_habilitar_fuera_de_plazo', { p_empleado: emp });
+  res.innerHTML = error ? `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>` : '<div class="estado-box estado-ok">✅ Habilitado por 48 horas para subir un certificado fuera de plazo.</div>';
+};
+
+function htmlIaCert(ia) {
+  if (!ia) return '<div class="sub">Sin lectura automática.</div>';
+  if (ia.error && !ia.fecha_certificado && !ia.motivo) return `<div class="sub">No se pudo leer automáticamente (${escaparHtml(ia.error)}). Revisalo en el PDF.</div>`;
+  const si = (v) => v === true ? '✅ sí' : v === false ? '❌ no' : '¿?';
+  const li = (a, b) => b != null && b !== '' ? `<div class="sub">${a}: <b>${escaparHtml(String(b))}</b></div>` : '';
+  return `<div style="background:#f6f9fb;border-radius:8px;padding:6px 8px;margin-top:4px">
+    <div class="sub"><b>Lo que leyó la IA (confirmalo en el PDF):</b></div>
+    ${ia.es_certificado_medico === false ? '<div class="sub bajo-minimo">⚠️ No parece un certificado médico.</div>' : ''}
+    ${li('Fecha del certificado', ia.fecha_certificado ? fechaDMA(ia.fecha_certificado) : null)}
+    ${li('Motivo', ia.motivo)}
+    ${li('Reposo', ia.dias_reposo != null ? ia.dias_reposo + ' día(s)' : ia.horas_reposo != null ? ia.horas_reposo + ' hora(s)' : null)}
+    ${li('Profesional', [ia.profesional, ia.especialidad].filter(Boolean).join(' · ') || null)}
+    ${li('Matrícula', ia.matricula)}
+    <div class="sub">Firma: ${si(ia.firma_visible)} · Sello: ${si(ia.sello_visible)} · Legible: ${si(ia.legible)}</div>
+    ${ia.observaciones ? `<div class="sub bajo-minimo">${escaparHtml(ia.observaciones)}</div>` : ''}
+  </div>`;
+}
+
+async function cargarCertificados() {
+  const lista = document.getElementById('cert-lista');
+  const esAdmin = USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin';
+  lista.innerHTML = 'Cargando...';
+  const { data, error } = await sb.rpc('certificados_listar');
+  if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  const certs = data || [];
+  lista.innerHTML = certs.map(c => {
+    const chip = c.estado === 'aprobado' ? '<span class="chip chip-ok">Aprobado</span>' : c.estado === 'rechazado' ? '<span class="chip chip-no">No aceptado</span>' : `<span class="chip chip-pend">Pendiente${c.leer_despues ? ' · lo leo después' : ''}</span>`;
+    const per = c.fecha_desde ? (c.fecha_desde === c.fecha_hasta ? fechaDMA(c.fecha_desde) : `${fechaDMA(c.fecha_desde)} al ${fechaDMA(c.fecha_hasta)}`) : 'sin fecha leída';
+    const plazo = c.en_plazo === false ? (c.fuera_plazo_autorizado ? ' · ⚠️ fuera de plazo (habilitado)' : ' · ⚠️ fuera de plazo') : '';
+    return `<div class="card cert-item" data-id="${c.id}" style="margin-top:10px">
+      <div class="desglose-fila"><span><b>${escaparHtml(c.nombre)}</b> · ${per}</span><span>${chip}</span></div>
+      <div class="sub">Presentado el ${new Date(c.subido_el).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}${c.subido_por ? ' por ' + escaparHtml(c.subido_por) : ''}${plazo}</div>
+      <div class="sub">📄 <a href="#" class="ver-doc" data-path="${escaparHtml(c.path)}">Ver certificado (PDF)</a></div>
+      ${htmlIaCert(c.ia)}
+      ${c.estado === 'aprobado' ? `<div class="sub">Se pagan ${Number(c.horas_por_dia).toLocaleString('es-AR')} h por día (turno ${c.turno === 'manana' ? 'mañana' : 'noche'}).</div>` : ''}
+      ${c.estado === 'rechazado' ? `<div class="sub">Motivo: <b>${escaparHtml(c.motivo_rechazo || '')}</b> · Esos días no se pagan.</div>` : ''}
+      ${esAdmin && c.estado === 'pendiente' ? `<div class="cert-rev" style="border-top:1px dashed #ccc;margin-top:8px;padding-top:6px">
+        <div class="sub">Revisá: fecha del certificado, motivo, días u horas de reposo, firma y matrícula vigente del profesional.</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Desde</label><input type="date" class="cr-desde" value="${c.fecha_desde || ''}"></div>
+          <div><label>Hasta</label><input type="date" class="cr-hasta" value="${c.fecha_hasta || ''}"></div>
+          <div><label>Turno que le tocaba</label><select class="cr-turno"><option value="manana">Mañana</option><option value="noche">Noche</option></select></div>
+          <div><label>Horas por día a pagar</label><input type="number" step="0.01" class="cr-horas"></div>
+        </div>
+        <div class="sub cr-sug"></div>
+        <button type="button" class="big cr-aprobar" style="margin-top:6px">✅ Aprobar y cargar las horas</button>
+        <label>Si no se acepta, ¿por qué?</label>
+        <input type="text" class="cr-motivo" placeholder="Ej: no tiene la matrícula del médico">
+        <div style="display:flex;gap:8px">
+          <button type="button" class="secundario cr-rechazar" style="flex:1">❌ No aceptar</button>
+          ${c.leer_despues ? '' : '<button type="button" class="secundario cr-despues" style="flex:1">⏰ Lo leo después</button>'}
+        </div>
+        <div class="cr-res"></div>
+      </div>` : ''}
+      ${esAdmin && c.estado !== 'pendiente' ? '<button type="button" class="secundario cr-reabrir">Volver a revisar</button><div class="cr-res"></div>' : ''}
+    </div>`;
+  }).join('') || '<div class="aviso">No hay certificados presentados.</div>';
+  activarVerDocs(lista);
+  lista.querySelectorAll('.cert-item').forEach(it => {
+    const id = it.dataset.id, res = it.querySelector('.cr-res');
+    const err = (m) => { if (res) res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(m)}</div>`; };
+    const turno = it.querySelector('.cr-turno');
+    if (turno) {
+      const sugerir = async () => {
+        const { data: s, error: e } = await sb.rpc('certificado_horas_sugeridas', { p_id: id, p_turno: turno.value });
+        if (e) return;
+        it.querySelector('.cr-horas').value = Number(s.horas) || '';
+        it.querySelector('.cr-sug').textContent = s.turnos ? `Promedio de sus últimos ${s.turnos} turnos de ${turno.value === 'manana' ? 'mañana' : 'noche'} (6 meses): ${Number(s.horas).toLocaleString('es-AR')} h. Podés corregirlo.` : `No tiene turnos de ${turno.value === 'manana' ? 'mañana' : 'noche'} en los últimos 6 meses: poné las horas a mano.`;
+      };
+      turno.onchange = sugerir;
+      sugerir();
+      it.querySelector('.cr-aprobar').onclick = async () => {
+        const desde = it.querySelector('.cr-desde').value, hasta = it.querySelector('.cr-hasta').value, horas = Number(it.querySelector('.cr-horas').value || 0);
+        if (!desde || !hasta || !(horas > 0)) { err('Completá desde, hasta y las horas por día.'); return; }
+        if (!confirm(`¿Aprobar el certificado y cargar ${horas.toLocaleString('es-AR')} h de licencia por día del ${fechaDMA(desde)} al ${fechaDMA(hasta)}?`)) return;
+        const { data: r, error: e } = await sb.rpc('certificado_aprobar', { p_id: id, p_desde: desde, p_hasta: hasta, p_turno: turno.value, p_horas_dia: horas });
+        if (e) { err(e.message); return; }
+        cargarCertificados(); actualizarBadgeCertificados(); actualizarBadgeAlertas();
+      };
+      it.querySelector('.cr-rechazar').onclick = async () => {
+        const motivo = it.querySelector('.cr-motivo').value.trim();
+        if (!motivo) { err('Escribí el motivo por el que no se acepta.'); return; }
+        if (!confirm('¿No aceptar el certificado? Esos días no se pagan y la persona va a ver el motivo.')) return;
+        const { error: e } = await sb.rpc('certificado_rechazar', { p_id: id, p_motivo: motivo });
+        if (e) { err(e.message); return; }
+        cargarCertificados(); actualizarBadgeCertificados(); actualizarBadgeAlertas();
+      };
+      const dsp = it.querySelector('.cr-despues');
+      if (dsp) dsp.onclick = async () => {
+        const { error: e } = await sb.rpc('certificado_leer_despues', { p_id: id });
+        if (e) { err(e.message); return; }
+        cargarCertificados();
+      };
+    }
+    const re = it.querySelector('.cr-reabrir');
+    if (re) re.onclick = async () => {
+      if (!confirm('¿Volver a revisar este certificado? Si estaba aprobado, se borran las horas de licencia que cargó.')) return;
+      const { error: e } = await sb.rpc('certificado_volver_a_pendiente', { p_id: id });
+      if (e) { err(e.message); return; }
+      cargarCertificados(); actualizarBadgeCertificados();
+    };
+  });
+}
+
+async function actualizarBadgeCertificados() {
+  const badge = document.getElementById('badge-certificados');
+  try {
+    const { data, error } = await sb.rpc('certificados_pendientes_n');
+    if (error) throw error;
+    const n = Number(data) || 0;
+    badge.textContent = n;
+    badge.classList.toggle('oculto', !n);
+  } catch (e) { badge.classList.add('oculto'); }
+}
+
+async function cargarAlertasCertificados() {
+  const cont = document.getElementById('alertas-cert'), n = document.getElementById('alertas-cert-n'), det = document.getElementById('alertas-cert-det');
+  const esGestor = USUARIO_ACTUAL && ['admin', 'encargado'].includes(USUARIO_ACTUAL.rol);
+  det.classList.toggle('oculto', !esGestor);
+  if (!esGestor) return;
+  const { data, error } = await sb.rpc('certificados_listar');
+  if (error) { cont.innerHTML = ''; n.textContent = ''; return; }
+  const pend = (data || []).filter(c => c.estado === 'pendiente');
+  n.textContent = pend.length ? `(${pend.length})` : '';
+  det.open = pend.length > 0;
+  cont.innerHTML = pend.map(c => `<div class="desglose-fila" style="border-top:1px solid #eee;padding:6px 0"><span>${c.leer_despues ? '⏰ ' : ''}<b>${escaparHtml(c.nombre)}</b> · ${c.fecha_desde ? fechaDMA(c.fecha_desde) + (c.fecha_hasta !== c.fecha_desde ? ' al ' + fechaDMA(c.fecha_hasta) : '') : 'sin fecha'}</span><span><a href="#" class="ir-cert">Revisar</a></span></div>`).join('') || '<div class="sub">No hay certificados para revisar.</div>';
+  cont.querySelectorAll('.ir-cert').forEach(a => { a.onclick = (ev) => { ev.preventDefault(); abrirCertificados(); }; });
+}
+
+// ---------- Aviso único al entrar (una sola vez por usuario) ----------
+const AVISO_UNICO = 'certificados-recibos-2026-12';
+let avisoUnicoMostrado = false;
+async function mostrarAvisoUnico() {
+  if (avisoUnicoMostrado || document.getElementById('aviso-unico')) return;
+  avisoUnicoMostrado = true;
+  try {
+    const { data, error } = await sb.rpc('aviso_usuario_pendiente', { p_clave: AVISO_UNICO });
+    if (error || !data) return;
+  } catch (e) { return; }
+  const nombre = USUARIO_ACTUAL && USUARIO_ACTUAL.nombre ? ', ' + escaparHtml(String(USUARIO_ACTUAL.nombre).split(' ')[0]) : '';
+  const d = document.createElement('div');
+  d.id = 'aviso-unico';
+  d.innerHTML = `<div class="caja">
+    <h2 style="margin-top:0">👋 ¡Hola${nombre}! Tenemos dos novedades en la app</h2>
+    <h3>🩺 Certificados médicos</h3>
+    <p>Si algún día no podés venir por un tema de salud, lo primero es que te cuides. 💙 Después, subí el certificado en PDF desde el botón <b>"🩺 Certificados"</b> como máximo <b>48 horas después del último día de reposo</b>.</p>
+    <p style="font-size:14px;color:#555">Por ejemplo: si faltás martes y miércoles, tenés tiempo hasta el viernes a las 23:59.</p>
+    <p>Lautaro revisa que el certificado tenga la fecha, el motivo, los días u horas de reposo y la firma y matrícula del profesional. Si está todo en orden, esos días se pagan como siempre. Pasado el plazo no se puede aceptar, salvo que lo hables antes con Lautaro.</p>
+    <h3>🧾 Mis recibos</h3>
+    <p>Cada vez que se te pague el sueldo o el aguinaldo, vas a ver el recibo con el detalle y el comprobante de la transferencia en <b>"🧾 Mis recibos"</b>. Lo podés descargar cuando quieras.</p>
+    <p>¡Gracias por ser parte del equipo! 🐾</p>
+    <button class="big" id="btn-aviso-unico-ok">¡Entendido!</button>
+  </div>`;
+  document.body.appendChild(d);
+  document.getElementById('btn-aviso-unico-ok').onclick = async () => {
+    d.remove();
+    try { await sb.rpc('aviso_usuario_visto', { p_clave: AVISO_UNICO }); } catch (e) { /* se vuelve a mostrar la próxima vez */ }
+  };
+}
+
+// ---------- Abrir una pantalla desde un aviso del celular (?ir=certificados) ----------
+function irSegunUrl(url) {
+  let ir = null;
+  try { ir = new URL(url || location.href, location.origin).searchParams.get('ir'); } catch (e) { return; }
+  if (!ir) return;
+  if (!url) history.replaceState(null, '', location.pathname);
+  if (ir === 'certificados') setTimeout(() => abrirCertificados(), 0);
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.tipo === 'ir' && USUARIO_ACTUAL) irSegunUrl(e.data.url); });
+}
+
+// ---------- Avisos al celular (admin) ----------
+function base64UrlABytes(b64) {
+  const p = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function prepararCardPush() {
+  const est = document.getElementById('push-estado'), ios = document.getElementById('push-iphone');
+  const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const instalada = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const soporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  ios.style.display = esIOS && !instalada ? '' : 'none';
+  document.getElementById('btn-push-activar').disabled = !soporta;
+  if (!soporta) { est.textContent = esIOS && !instalada ? 'Para recibir avisos en el iPhone, primero agregá la app a la pantalla de inicio.' : 'Este navegador no puede recibir avisos.'; return; }
+  try {
+    const { data: n } = await sb.rpc('push_estado');
+    est.textContent = Notification.permission === 'granted' && n > 0
+      ? `✅ Avisos activados (${n} dispositivo${n > 1 ? 's' : ''}). Te llega un aviso cuando alguien sube un certificado médico.`
+      : 'Te llega un aviso cuando alguien sube un certificado médico. Activalo en cada celular donde lo quieras recibir.';
+  } catch (e) { /* sin datos */ }
+}
+document.getElementById('btn-push-activar').onclick = async () => {
+  const res = document.getElementById('push-res');
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { res.innerHTML = '<div class="estado-box estado-error">No diste permiso para los avisos. En iPhone: Ajustes → Notificaciones → Gata Maula → Permitir.</div>'; return; }
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { data: clave, error } = await sb.rpc('push_clave_publica');
+    if (error || !clave) throw new Error('Falta configurar la clave de avisos en el servidor.');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlABytes(clave) });
+    const j = sub.toJSON();
+    const { error: e2 } = await sb.rpc('push_suscribir', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    if (e2) throw e2;
+    res.innerHTML = '<div class="estado-box estado-ok">✅ Listo, los avisos quedaron activados en este celular. Probá con "Mandar un aviso de prueba".</div>';
+    prepararCardPush();
+  } catch (e) {
+    res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message || String(e))}</div>`;
+  }
+};
+document.getElementById('btn-push-probar').onclick = async () => {
+  const res = document.getElementById('push-res');
+  try {
+    const token = await tokenSesion();
+    const r = await fetch('/api/certificado', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ probar: true }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'error');
+    res.innerHTML = d.enviados ? `<div class="estado-box estado-ok">✅ Aviso enviado a ${d.enviados} dispositivo(s). Debería llegarte en unos segundos.</div>` : '<div class="estado-box estado-error">No hay ningún celular con avisos activados todavía.</div>';
+  } catch (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message || String(e))}</div>`; }
+};
 
 // Pesos con centavos cuando los hay (el aguinaldo se paga exacto)
 function fmtPesosExacto(n) {
@@ -7285,7 +7949,11 @@ async function cargarAguinaldoPanel(ym) {
   cont.innerHTML = `<div class="card" style="margin-top:14px"><b>🎁 Aguinaldo ${Number(ym.slice(5, 7)) === 6 ? 'de junio' : 'de diciembre'} ${ym.slice(0, 4)}</b>
     <div class="sub">50% del mes que más cobró (solo sueldo, sin aguinaldo ni bono). ${Number(ym.slice(5, 7)) === 12 ? 'Se mira de enero a noviembre.' : 'Se mira de diciembre del año anterior a mayo.'} Si entró en el semestre, es proporcional a los días.</div>
     <div id="ag-lista">Calculando...</div></div>`;
-  const { data, error } = await sb.rpc('sueldos_aguinaldo_sugerido', { p_mes: ym + '-01' });
+  const [{ data, error }, rpa] = await Promise.all([
+    sb.rpc('sueldos_aguinaldo_sugerido', { p_mes: ym + '-01' }),
+    sb.rpc('aguinaldo_pagos', { p_mes: ym + '-01' })
+  ]);
+  const pagosAg = (rpa && !rpa.error && rpa.data) || {};
   const lista = document.getElementById('ag-lista');
   if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
   const filas = data || [];
@@ -7297,7 +7965,7 @@ async function cargarAguinaldoPanel(ym) {
     return `<div class="ag-fila" data-emp="${f.empleado_id}" style="border-top:1px solid #eee;padding:8px 0">
       <div class="desglose-fila"><span><b>${escaparHtml(f.nombre)}</b></span><span>${pagado ? `✅ pagado ${fmtPesosExacto(f.ya_pagado)}` : `<b>${fmtPesosExacto(f.aguinaldo)}</b>`}</span></div>
       <div class="sub">${det}</div>
-      ${pagado ? '' : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      ${pagado ? (pagosAg[f.empleado_id] ? htmlPagoHecho(pagosAg[f.empleado_id]) : '') : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label>A pagar</label><input type="number" step="0.01" class="ag-monto" value="${f.aguinaldo}"></div>
         <div><label>Por transferencia</label><input type="number" step="0.01" class="ag-tr" value="${f.aguinaldo}"></div>
       </div>`}
@@ -7305,7 +7973,8 @@ async function cargarAguinaldoPanel(ym) {
   }).join('') + (pend.length ? `<label>Fecha del pago</label><input type="date" id="ag-fecha" value="${new Date().toLocaleDateString('sv-SE')}">
     <div id="ag-res"></div>
     <button type="button" class="big" id="btn-ag-registrar" style="margin-top:8px">💸 Registrar pago del aguinaldo</button>
-    <div class="aviso">Queda en el historial de cada uno y como egreso AGUINALDOS, VACACIONES con la fecha del pago (lo que no va por transferencia es efectivo). No lo cargues además en "Aguinaldo" de cada sueldo.</div>` : '');
+    <div class="aviso">Queda en el historial y como egreso AGUINALDOS, VACACIONES de cada uno con la fecha del pago (lo que no va por transferencia es efectivo). Cada uno ve su recibo en la app; después subí los comprobantes en cada persona.</div>` : '');
+  activarPagoHecho(lista, () => cargarAguinaldoPanel(ym));
   const b = document.getElementById('btn-ag-registrar');
   if (b) b.onclick = async () => {
     const items = Array.from(lista.querySelectorAll('.ag-fila')).filter(r => r.querySelector('.ag-monto')).map(r => ({

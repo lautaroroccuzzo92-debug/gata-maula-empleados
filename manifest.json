@@ -1,0 +1,13 @@
+{
+  "name": "Gata Maula",
+  "short_name": "Gata Maula",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#A8D4E0",
+  "theme_color": "#A8D4E0",
+  "icons": [
+    { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
