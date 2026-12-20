@@ -1092,6 +1092,15 @@
     <div class="card" id="sueldos-resumen" style="margin-top:10px"></div>
     <div id="sueldos-lista"></div>
     <div id="sueldos-acciones"></div>
+    <div id="sueldos-aguinaldo"></div>
+    <details class="grupo-stock" id="sueldos-hist-det" style="margin-top:14px">
+      <summary><span>📒 Historial de sueldos y aguinaldos</span></summary>
+      <div class="grupo-stock-body">
+        <label style="margin-top:0">Persona</label>
+        <select id="sueldos-hist-persona"></select>
+        <div id="sueldos-hist"></div>
+      </div>
+    </details>
     <details class="grupo-stock" style="margin-top:14px">
       <summary><span>🎌 Feriados (se pagan doble)</span></summary>
       <div class="grupo-stock-body">
@@ -7206,9 +7215,10 @@ async function cargarSueldos() {
       if (e) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
       const mio = (ag || []).find(x => x.empleado_id === emp);
       if (!mio) { res.innerHTML = '<div class="aviso">No pude calcular el aguinaldo de esta persona.</div>'; return; }
+      if (Number(mio.ya_pagado) > 0) { res.innerHTML = `<div class="aviso">✅ Ya tiene el aguinaldo de este semestre registrado (${fmtPesosExacto(mio.ya_pagado)}). No lo cargues de nuevo acá.</div>`; return; }
       card.querySelector('.sj-ag').value = mio.aguinaldo;
       refrescarEfectivo();
-      res.innerHTML = `<div class="aviso">Aguinaldo sugerido: 50% de ${fmtPesos(mio.mejor_mes)} (su mejor mes del semestre) × ${mio.dias}/${mio.dias_semestre} días = ${fmtPesos(mio.aguinaldo)}. Revisalo y tocá "Guardar ajustes".</div>`;
+      res.innerHTML = `<div class="aviso">Aguinaldo sugerido: 50% de ${fmtPesos(mio.mejor_mes)} (lo que más cobró: ${etiquetaMes(String(mio.mes_mejor).slice(0, 7))})${mio.dias < mio.dias_semestre ? ` × ${mio.dias}/${mio.dias_semestre} días` : ''} = ${fmtPesosExacto(mio.aguinaldo)}. Revisalo y tocá "Guardar ajustes".</div>`;
     };
     const vsug = card.querySelector('.btn-sj-va-sug');
     if (vsug) vsug.onclick = async (ev) => {
@@ -7258,6 +7268,112 @@ async function cargarSueldos() {
     if (e) { alert(e.message); return; }
     cargarSueldos();
   };
+  cargarAguinaldoPanel(ym);
+  cargarHistorialPersonas();
+}
+
+// Pesos con centavos cuando los hay (el aguinaldo se paga exacto)
+function fmtPesosExacto(n) {
+  const v = Number(n) || 0;
+  return (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+}
+
+// Aguinaldo (junio y diciembre): 50% del mes que más cobró, proporcional si entró en el semestre; se registra el pago con su fecha.
+async function cargarAguinaldoPanel(ym) {
+  const cont = document.getElementById('sueldos-aguinaldo');
+  if (![6, 12].includes(Number(ym.slice(5, 7)))) { cont.innerHTML = ''; return; }
+  cont.innerHTML = `<div class="card" style="margin-top:14px"><b>🎁 Aguinaldo ${Number(ym.slice(5, 7)) === 6 ? 'de junio' : 'de diciembre'} ${ym.slice(0, 4)}</b>
+    <div class="sub">50% del mes que más cobró (solo sueldo, sin aguinaldo ni bono). ${Number(ym.slice(5, 7)) === 12 ? 'Se mira de enero a noviembre.' : 'Se mira de diciembre del año anterior a mayo.'} Si entró en el semestre, es proporcional a los días.</div>
+    <div id="ag-lista">Calculando...</div></div>`;
+  const { data, error } = await sb.rpc('sueldos_aguinaldo_sugerido', { p_mes: ym + '-01' });
+  const lista = document.getElementById('ag-lista');
+  if (error) { lista.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  const filas = data || [];
+  if (!filas.length) { lista.innerHTML = '<div class="aviso">No hay personal fijo con sueldos en ese período.</div>'; return; }
+  const pend = filas.filter(f => !(Number(f.ya_pagado) > 0));
+  lista.innerHTML = filas.map(f => {
+    const pagado = Number(f.ya_pagado) > 0;
+    const det = `mejor mes ${etiquetaMes(String(f.mes_mejor).slice(0, 7))}: ${fmtPesos(f.mejor_mes)}${f.dias < f.dias_semestre ? ` · ${f.dias}/${f.dias_semestre} días` : ''}`;
+    return `<div class="ag-fila" data-emp="${f.empleado_id}" style="border-top:1px solid #eee;padding:8px 0">
+      <div class="desglose-fila"><span><b>${escaparHtml(f.nombre)}</b></span><span>${pagado ? `✅ pagado ${fmtPesosExacto(f.ya_pagado)}` : `<b>${fmtPesosExacto(f.aguinaldo)}</b>`}</span></div>
+      <div class="sub">${det}</div>
+      ${pagado ? '' : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>A pagar</label><input type="number" step="0.01" class="ag-monto" value="${f.aguinaldo}"></div>
+        <div><label>Por transferencia</label><input type="number" step="0.01" class="ag-tr" value="${f.aguinaldo}"></div>
+      </div>`}
+    </div>`;
+  }).join('') + (pend.length ? `<label>Fecha del pago</label><input type="date" id="ag-fecha" value="${new Date().toLocaleDateString('sv-SE')}">
+    <div id="ag-res"></div>
+    <button type="button" class="big" id="btn-ag-registrar" style="margin-top:8px">💸 Registrar pago del aguinaldo</button>
+    <div class="aviso">Queda en el historial de cada uno y como egreso AGUINALDOS, VACACIONES con la fecha del pago (lo que no va por transferencia es efectivo). No lo cargues además en "Aguinaldo" de cada sueldo.</div>` : '');
+  const b = document.getElementById('btn-ag-registrar');
+  if (b) b.onclick = async () => {
+    const items = Array.from(lista.querySelectorAll('.ag-fila')).filter(r => r.querySelector('.ag-monto')).map(r => ({
+      empleado_id: r.dataset.emp, monto: Number(r.querySelector('.ag-monto').value || 0), transferencia: Number(r.querySelector('.ag-tr').value || 0)
+    })).filter(i => i.monto > 0);
+    const total = items.reduce((s, i) => s + i.monto, 0);
+    const fecha = document.getElementById('ag-fecha').value;
+    if (!items.length || !fecha) return;
+    if (!confirm(`¿Registrar el pago del aguinaldo de ${items.length} persona(s) por ${fmtPesosExacto(total)} con fecha ${fecha.split('-').reverse().join('/')}?`)) return;
+    const { error: e } = await sb.rpc('aguinaldo_registrar_pago', { p_mes: ym + '-01', p_fecha: fecha, p_items: items });
+    if (e) { document.getElementById('ag-res').innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(e.message)}</div>`; return; }
+    cargarAguinaldoPanel(ym);
+  };
+}
+
+// Historial de sueldos: lo que cobró cada persona, mes por mes (planilla + meses confirmados en la app)
+let historialPersonasCargado = false;
+async function cargarHistorialPersonas() {
+  if (historialPersonasCargado) return;
+  const sel = document.getElementById('sueldos-hist-persona');
+  const { data, error } = await sb.rpc('empleados_listar');
+  if (error) return;
+  historialPersonasCargado = true;
+  sel.innerHTML = '<option value="">Elegí una persona</option>' + (data || []).filter(e => !e.casual).map(e => `<option value="${e.id}">${escaparHtml(e.nombre)}${e.activo ? '' : ' (ya no trabaja)'}</option>`).join('');
+  sel.onchange = cargarHistorialSueldos;
+}
+
+async function cargarHistorialSueldos() {
+  const emp = document.getElementById('sueldos-hist-persona').value, cont = document.getElementById('sueldos-hist');
+  if (!emp) { cont.innerHTML = ''; return; }
+  cont.innerHTML = 'Cargando...';
+  const { data, error } = await sb.rpc('sueldos_historial_listar', { p_empleado: emp });
+  if (error) { cont.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  const filas = data || [];
+  if (!filas.length) { cont.innerHTML = '<div class="aviso">No hay sueldos guardados de esta persona.</div>'; return; }
+  // Un renglón por mes: sueldo (suma de quincenas) + aguinaldo, bono y vacaciones aparte
+  const meses = {};
+  filas.forEach(f => {
+    const k = String(f.mes).slice(0, 7);
+    const m = meses[k] || (meses[k] = { sueldo: 0, horas: 0, valores: new Set(), aguinaldo: 0, bono: 0, vacaciones: 0, descuentos: 0, notas: [], hayHoras: false, pago: null });
+    if (f.concepto === 'sueldo') {
+      m.sueldo += Number(f.monto) || 0; m.descuentos += Number(f.descuentos) || 0;
+      if (f.horas != null) { m.horas += Number(f.horas); m.hayHoras = true; }
+      if (f.valor_hora != null) m.valores.add(Number(f.valor_hora));
+    } else m[f.concepto] += Number(f.monto) || 0;
+    if (f.concepto === 'aguinaldo' && f.fecha_pago) m.pago = f.fecha_pago;
+    if (f.nota) m.notas.push(f.nota);
+  });
+  const anios = {};
+  Object.keys(meses).sort().reverse().forEach(k => { (anios[k.slice(0, 4)] = anios[k.slice(0, 4)] || []).push(k); });
+  cont.innerHTML = Object.keys(anios).sort().reverse().map(a => {
+    const ks = anios[a];
+    const mejor = ks.reduce((b, k) => (meses[k].sueldo + meses[k].vacaciones) > (b ? meses[b].sueldo + meses[b].vacaciones : 0) ? k : b, null);
+    const tot = (c) => ks.reduce((s, k) => s + meses[k][c], 0);
+    return `<h3 style="margin:14px 0 4px">${a}</h3>
+      <div style="overflow-x:auto"><table class="tabla-chica" style="width:100%;border-collapse:collapse;font-size:13px">
+      <tr style="text-align:left"><th>Mes</th><th>Horas</th><th>Valor h</th><th>Sueldo</th><th>Aguinaldo</th><th>Bono</th></tr>
+      ${ks.map(k => { const m = meses[k]; return `<tr style="border-top:1px solid #eee${k === mejor ? ';background:#fff7dc' : ''}">
+        <td>${MESES_ES[Number(k.slice(5, 7)) - 1]}${k === mejor ? ' ⭐' : ''}</td>
+        <td>${m.hayHoras ? m.horas.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}</td>
+        <td>${[...m.valores].map(v => fmtPesos(v)).join(' / ')}</td>
+        <td>${m.sueldo ? fmtPesosExacto(m.sueldo) : ''}${m.vacaciones ? `<div class="sub">+ vacaciones ${fmtPesosExacto(m.vacaciones)}</div>` : ''}${m.descuentos ? `<div class="sub">descuentos ${fmtPesosExacto(m.descuentos)}</div>` : ''}</td>
+        <td>${m.aguinaldo ? fmtPesosExacto(m.aguinaldo) + (m.pago ? `<div class="sub">pagado ${String(m.pago).split('-').reverse().join('/')}</div>` : '') : ''}</td>
+        <td>${m.bono ? fmtPesosExacto(m.bono) : ''}</td></tr>
+        ${m.notas.length ? `<tr><td colspan="6" class="sub" style="padding-bottom:6px">${m.notas.map(escaparHtml).join(' · ')}</td></tr>` : ''}`; }).join('')}
+      <tr style="border-top:2px solid #ccc;font-weight:bold"><td>Total</td><td></td><td></td><td>${fmtPesosExacto(tot('sueldo') + tot('vacaciones'))}</td><td>${tot('aguinaldo') ? fmtPesosExacto(tot('aguinaldo')) : ''}</td><td>${tot('bono') ? fmtPesosExacto(tot('bono')) : ''}</td></tr>
+      </table></div>`;
+  }).join('') + '<div class="aviso">⭐ = el mes que más cobró ese año (solo sueldo). Los meses viejos salen de la planilla SUELDOS; desde ahora se suman solos al confirmar cada mes.</div>';
 }
 
 async function cargarFeriados() {
