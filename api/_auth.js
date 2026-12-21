@@ -34,11 +34,11 @@ export async function requireUsuario(req, admin, rolesPermitidos) {
 
   const { data: usuario, error: usuarioErr } = await admin
     .from('usuarios')
-    .select('id, nombre, rol, activo')
+    .select('id, nombre, rol, activo, acceso_hasta')
     .eq('id', userData.user.id)
     .single();
 
-  if (usuarioErr || !usuario || !usuario.activo) {
+  if (usuarioErr || !usuario || !usuario.activo || (usuario.acceso_hasta && new Date(usuario.acceso_hasta) <= new Date())) {
     const err = new Error('Usuario no encontrado o inactivo.');
     err.status = 403;
     throw err;

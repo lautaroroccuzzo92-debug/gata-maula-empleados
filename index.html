@@ -288,6 +288,7 @@
     <div class="saludo" id="saludo-texto"></div>
     <div id="avisos-sistema"></div>
     <div id="avisos-recibos"></div>
+    <div id="avisos-horario"></div>
 
     <div class="card" id="nav-otras-pantallas">
       <h2 class="section-title" style="margin-top:0">Otras pantallas</h2>
@@ -300,6 +301,7 @@
         <button class="cap-btn" id="btn-nav-pedidos"><span class="emoji">🛒</span>Pedidos<span class="badge-alertas oculto" id="badge-pedidos">0</span></button>
         <button class="cap-btn" id="btn-nav-produccion"><span class="emoji">🥣</span>Producción<span class="badge-alertas oculto" id="badge-produccion">0</span></button>
         <button class="cap-btn" id="btn-nav-horas"><span class="emoji">⏱️</span>Mis horas<span id="horas-home-total" style="display:block;font-size:12px;font-weight:600;color:var(--gris)"></span></button>
+        <button class="cap-btn" id="btn-nav-horarios"><span class="emoji">🗓️</span>Horario<span class="badge-alertas oculto" id="badge-horarios">0</span></button>
         <button class="cap-btn" id="btn-nav-recibos"><span class="emoji">🧾</span>Mis recibos<span class="badge-alertas oculto" id="badge-recibos">0</span></button>
         <button class="cap-btn" id="btn-nav-certificados"><span class="emoji">🩺</span>Certificados<span class="badge-alertas oculto" id="badge-certificados">0</span></button>
         <button class="cap-btn oculto" id="btn-nav-sueldos"><span class="emoji">💵</span>Sueldos</button>
@@ -1123,6 +1125,71 @@
     <button class="secundario" id="btn-volver-recibos">Volver</button>
   </div>
 
+  <!-- PANTALLA: HORARIO DEL EQUIPO -->
+  <div id="pantalla-horarios" class="oculto">
+    <h2 class="section-title" style="margin-top:0">🗓️ Horario</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label style="margin-top:0">Mes</label><input type="month" id="hor-mes"></div>
+      <div><label style="margin-top:0">Ver</label><select id="hor-semana"></select></div>
+    </div>
+    <div id="hor-estado"></div>
+    <div class="card oculto" id="hor-herramientas">
+      <b>Armar el horario</b>
+      <div class="sub">Tocá el nombre de cada persona en el turno para ponerla o sacarla. Los que están de vacaciones aparecen con 🏖️ y no se pueden elegir.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+        <button type="button" class="secundario" id="btn-hor-copiar" style="margin:0">📋 Copiar semana anterior</button>
+        <button type="button" class="secundario" id="btn-hor-dias" style="margin:0">⚙️ Días y horarios que abre</button>
+        <button type="button" class="secundario" id="btn-hor-borrar" style="margin:0">🗑️ Borrar lo que se ve</button>
+        <button type="button" class="big" id="btn-hor-publicar" style="margin:0">📣 Publicar</button>
+      </div>
+      <div id="hor-dias-form" class="oculto" style="border-top:1px dashed #ccc;margin-top:8px;padding-top:6px">
+        <b>Qué turnos abren</b>
+        <div class="sub">Se aplica a los días elegidos de lo que estás viendo (la semana o el mes).</div>
+        <div id="hor-df-dow" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
+        <label>Abre</label>
+        <select id="hor-df-tipo"><option value="mt">Mañana y tarde</option><option value="m">Solo mañana</option><option value="t">Solo tarde</option><option value="c">Cerrado</option><option value="r">Como siempre (horario normal)</option></select>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label>Mañana desde</label><input type="time" id="hor-df-mi"></div><div><label>Mañana hasta</label><input type="time" id="hor-df-mf"></div>
+          <div><label>Tarde desde</label><input type="time" id="hor-df-ti"></div><div><label>Tarde hasta</label><input type="time" id="hor-df-tf"></div>
+        </div>
+        <div class="sub">Si dejás los horarios vacíos, se usan los de siempre de cada día.</div>
+        <button type="button" class="big" id="btn-hor-df-guardar" style="margin-top:6px">Guardar</button>
+      </div>
+      <div id="hor-res"></div>
+    </div>
+    <div id="hor-mio"></div>
+    <div id="hor-lista"></div>
+    <button type="button" class="secundario" id="btn-hor-compartir">📤 Descargar / mandar por WhatsApp</button>
+    <div class="card" id="hor-pedidos-card">
+      <b>🔁 Cambios de turno</b>
+      <div id="hor-pedir" class="oculto">
+        <div class="sub">Si arreglaste con un compañero cambiar un turno, pedilo acá. Lo aprueba el encargado.</div>
+        <label>Tu turno</label><select id="hor-p-mio"></select>
+        <label>Lo cubre</label><select id="hor-p-con"></select>
+        <label>A cambio, vos cubrís (opcional)</label><select id="hor-p-suyo"><option value="">Nada (solo me cubre)</option></select>
+        <label>Nota (opcional)</label><input type="text" id="hor-p-nota">
+        <button type="button" class="big" id="btn-hor-pedir" style="margin-top:6px">Pedir el cambio</button>
+        <div id="hor-p-res"></div>
+      </div>
+      <div id="hor-pedidos"></div>
+    </div>
+    <div class="card oculto" id="hor-resumen-card">
+      <b>📊 Resumen del mes (solo vos)</b>
+      <div id="hor-resumen"></div>
+    </div>
+    <div class="card oculto" id="hor-reemplazo-card">
+      <b>👤 Reemplazo para aprobar cambios</b>
+      <div class="sub">Cuando el encargado esté de vacaciones, la persona elegida puede aprobar los cambios de turno en esas fechas (vos siempre podés).</div>
+      <label>Persona</label><select id="hor-r-usuario"></select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>Desde</label><input type="date" id="hor-r-desde"></div><div><label>Hasta</label><input type="date" id="hor-r-hasta"></div>
+      </div>
+      <button type="button" class="secundario" id="btn-hor-r-guardar">Guardar reemplazo</button>
+      <div id="hor-reemplazos"></div>
+    </div>
+    <button class="secundario" id="btn-volver-horarios">Volver</button>
+  </div>
+
   <!-- PANTALLA: CERTIFICADOS MÉDICOS -->
   <div id="pantalla-certificados" class="oculto">
     <h2 class="section-title" style="margin-top:0">🩺 Certificados médicos</h2>
@@ -1510,7 +1577,7 @@ function categoriasDisponibles() {
 }
 
 // ---------- Navegación entre pantallas ----------
-const pantallas = ['empleado','home','cargando','revision','resultado','desperdicio','recetas','caja','ingresos','stock','alertas','precios','calendario','eerr','pedidos','ventas','recetas-ver','produccion','horas','sueldos','contar','descuento','config','recibos','certificados'];
+const pantallas = ['empleado','home','cargando','revision','resultado','desperdicio','recetas','caja','ingresos','stock','alertas','precios','calendario','eerr','pedidos','ventas','recetas-ver','produccion','horas','sueldos','contar','descuento','config','recibos','certificados','horarios'];
 function mostrarPantalla(nombre) {
   pantallas.forEach(p => {
     document.getElementById('pantalla-' + p).classList.toggle('oculto', p !== nombre);
@@ -1551,8 +1618,12 @@ document.getElementById('btn-cambiar-empleado').onclick = async () => {
 async function cargarUsuarioActual() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { USUARIO_ACTUAL = null; return false; }
-  const { data, error } = await sb.from('usuarios').select('id,nombre,rol').eq('id', session.user.id).single();
-  if (error || !data) { USUARIO_ACTUAL = null; return false; }
+  const { data, error } = await sb.from('usuarios').select('id,nombre,rol,activo,acceso_hasta').eq('id', session.user.id).single();
+  if (error || !data || data.activo === false || (data.acceso_hasta && new Date(data.acceso_hasta) <= new Date())) {
+    USUARIO_ACTUAL = null;
+    if (!error && data) { await sb.auth.signOut(); alert('Este usuario ya no tiene acceso a la app.'); }
+    return false;
+  }
   USUARIO_ACTUAL = data;
   return true;
 }
@@ -1615,6 +1686,8 @@ function irAHome() {
   actualizarRecibosHome();
   actualizarBadgeCertificados();
   mostrarAvisoUnico();
+  actualizarNovedadesHorario();
+  setTimeout(mostrarAvisoHorarioEncargado, 400);
   irSegunUrl();
 }
 
@@ -4199,7 +4272,7 @@ const ASISTENTE_IR = {
   precios: ['btn-nav-precios', 'Insumos y precios'], ventas: ['btn-nav-ventas', 'Ventas Postberry'], alertas: ['btn-nav-alertas', 'Alertas'],
   eerr: ['btn-nav-eerr', 'Estado de resultados'], calendario: ['btn-nav-calendario', 'Calendario de pagos'],
   horas: ['btn-nav-horas', 'Mis horas'], sueldos: ['btn-nav-sueldos', 'Sueldos'],
-  recibos: ['btn-nav-recibos', 'Mis recibos'], certificados: ['btn-nav-certificados', 'Certificados']
+  recibos: ['btn-nav-recibos', 'Mis recibos'], certificados: ['btn-nav-certificados', 'Certificados'], horarios: ['btn-nav-horarios', 'Horario']
 };
 
 function escaparHtml(t) {
@@ -7499,7 +7572,7 @@ function htmlRecibo(r, imprimir) {
     filas += fila('Básico por hora', fmtPesosExacto(r.valor_hora));
     filas += fila('Horas trabajadas en el mes<div class="sub">los feriados ya están contados dobles</div>', Number(r.horas).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' h');
     filas += fila('Total básico (básico por hora × horas)', fmtPesosExacto(r.basico));
-    if (Number(r.vacaciones)) filas += fila(`Vacaciones${r.vacaciones_dias ? ` (${Number(r.vacaciones_dias).toLocaleString('es-AR')} días)` : ''}`, fmtPesosExacto(r.vacaciones));
+    if (Number(r.vacaciones)) filas += fila(`${r.liquidacion_final ? 'Vacaciones no gozadas' : 'Vacaciones'}${r.vacaciones_dias ? ` (${Number(r.vacaciones_dias).toLocaleString('es-AR')} días)` : ''}`, fmtPesosExacto(r.vacaciones));
     if (Number(r.bono)) filas += fila('Bono', fmtPesosExacto(r.bono));
     if (Number(r.adelanto)) filas += fila('Adelanto', '− ' + fmtPesosExacto(r.adelanto));
     if (Number(r.otros_descuentos)) filas += fila('Otros descuentos', '− ' + fmtPesosExacto(r.otros_descuentos));
@@ -7510,12 +7583,13 @@ function htmlRecibo(r, imprimir) {
   }
   filas += fila('TOTAL A COBRAR', fmtPesosExacto(r.total), 'total');
   const tr = Number(r.transferencia) || 0, ef = Number(r.efectivo) || 0;
-  const titulo = r.tipo === 'sueldo' ? 'Recibo de sueldo' : 'Recibo de aguinaldo';
+  const titulo = r.liquidacion_final ? 'Liquidación final' : r.tipo === 'sueldo' ? 'Recibo de sueldo' : 'Recibo de aguinaldo';
   const periodo = r.tipo === 'sueldo' ? `Mes trabajado: <b>${mesLargo(r.mes)}</b>` : `Aguinaldo: <b>${Number(String(r.mes).slice(5, 7)) === 6 ? '1er' : '2do'} semestre ${String(r.mes).slice(0, 4)}</b>`;
   return `<div class="recibo">
     <div class="recibo-cab"><b>GATA MAULA</b><span>${titulo}</span></div>
     <div class="recibo-dato">Nombre: <b>${escaparHtml(r.nombre || '')}</b></div>
     <div class="recibo-dato">${periodo}</div>
+    ${r.liquidacion_final ? `<div class="recibo-dato">Último día trabajado: <b>${fechaDMA(r.fecha_egreso)}</b></div>` : ''}
     <div class="recibo-dato">Fecha de pago: <b>${fechaDMA(r.fecha_pago)}</b></div>
     <table>${filas}</table>
     <table>
@@ -7782,7 +7856,11 @@ async function cargarCertificados() {
         it.querySelector('.cr-sug').textContent = s.turnos ? `Promedio de sus últimos ${s.turnos} turnos de ${turno.value === 'manana' ? 'mañana' : 'noche'} (6 meses): ${Number(s.horas).toLocaleString('es-AR')} h. Podés corregirlo.` : `No tiene turnos de ${turno.value === 'manana' ? 'mañana' : 'noche'} en los últimos 6 meses: poné las horas a mano.`;
       };
       turno.onchange = sugerir;
-      sugerir();
+      // Si estaba en el horario, ya se sabe qué turno le tocaba
+      sb.rpc('certificado_turno_horario', { p_id: id }).then(({ data: th }) => {
+        if (th) { turno.value = th === 'manana' ? 'manana' : 'noche'; it.querySelector('.cr-sug').dataset.horario = '1'; }
+        sugerir().then(() => { if (th) it.querySelector('.cr-sug').textContent += ` (según el horario, le tocaba el turno ${th === 'manana' ? 'mañana' : 'tarde'})`; });
+      });
       it.querySelector('.cr-aprobar').onclick = async () => {
         const desde = it.querySelector('.cr-desde').value, hasta = it.querySelector('.cr-hasta').value, horas = Number(it.querySelector('.cr-horas').value || 0);
         if (!desde || !hasta || !(horas > 0)) { err('Completá desde, hasta y las horas por día.'); return; }
@@ -7879,6 +7957,7 @@ function irSegunUrl(url) {
   if (!ir) return;
   if (!url) history.replaceState(null, '', location.pathname);
   if (ir === 'certificados') setTimeout(() => abrirCertificados(), 0);
+  if (ir === 'horarios') setTimeout(() => abrirHorarios(), 0);
 }
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.tipo === 'ir' && USUARIO_ACTUAL) irSegunUrl(e.data.url); });
@@ -8093,6 +8172,427 @@ document.getElementById('btn-volver-sueldos').onclick = () => irAHome();
   }
   mostrarPantalla('empleado');
 })();
+
+// ---------- Horario del equipo ----------
+let HOR = null; // datos del mes: { dias, personas, asignaciones, editor, aprobador, admin, yo, publicado_el }
+const DIAS_CORTO = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+const DIAS_LARGO = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const hhmm = (t) => t ? String(t).slice(0, 5) : '';
+const isoDow = (iso) => { const d = new Date(iso + 'T12:00:00'); return (d.getDay() + 6) % 7; }; // 0 = lunes
+const sumarDiasIso = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const diaTxt = (iso) => `${DIAS_LARGO[isoDow(iso)]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const turnoTxt = (t) => t === 'manana' ? 'Mañana' : 'Tarde';
+const hoyIso = () => new Date().toLocaleDateString('sv-SE');
+
+function horSemanasDelMes(ym) {
+  // semanas de martes a lunes no: se usan semanas de lunes a domingo que tocan el mes
+  const ini = ym + '-01';
+  const fin = sumarDiasIso(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 1).toLocaleDateString('sv-SE'), -1);
+  let lunes = sumarDiasIso(ini, -isoDow(ini));
+  const res = [];
+  while (lunes <= fin) { const dom = sumarDiasIso(lunes, 6); res.push([lunes < ini ? ini : lunes, dom > fin ? fin : dom]); lunes = sumarDiasIso(lunes, 7); }
+  return res;
+}
+
+function horRango() {
+  const v = document.getElementById('hor-semana').value;
+  if (!HOR) return [null, null];
+  if (v === 'mes' || !v) return [HOR.dias[0].fecha, HOR.dias[HOR.dias.length - 1].fecha];
+  return v.split('|');
+}
+
+async function abrirHorarios(ym) {
+  const m = document.getElementById('hor-mes');
+  if (ym) m.value = ym;
+  if (!m.value) {
+    // a partir del 20 se muestra el mes que viene
+    const d = new Date(); if (d.getDate() >= 20) d.setMonth(d.getMonth() + 1, 1);
+    m.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+  mostrarPantalla('horarios');
+  armarSelectorSemanas();
+  await cargarHorario();
+  sb.rpc('horario_novedades_visto').then(() => actualizarNovedadesHorario());
+}
+
+function armarSelectorSemanas() {
+  const ym = document.getElementById('hor-mes').value, sel = document.getElementById('hor-semana');
+  const hoy = hoyIso();
+  const sem = horSemanasDelMes(ym);
+  sel.innerHTML = '<option value="mes">Todo el mes</option>' + sem.map(([a, b]) => `<option value="${a}|${b}">Semana del ${a.slice(8, 10)}/${a.slice(5, 7)} al ${b.slice(8, 10)}/${b.slice(5, 7)}</option>`).join('');
+  const actual = sem.find(([a, b]) => hoy >= a && hoy <= b);
+  sel.value = actual ? actual.join('|') : 'mes';
+}
+document.getElementById('hor-mes').onchange = () => { armarSelectorSemanas(); cargarHorario(); };
+document.getElementById('hor-semana').onchange = () => pintarHorario();
+document.getElementById('btn-nav-horarios').onclick = () => abrirHorarios();
+document.getElementById('btn-volver-horarios').onclick = () => irAHome();
+
+async function cargarHorario() {
+  const ym = document.getElementById('hor-mes').value;
+  document.getElementById('hor-lista').innerHTML = 'Cargando...';
+  const { data, error } = await sb.rpc('horario_mes', { p_mes: ym + '-01' });
+  if (error) { document.getElementById('hor-lista').innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  HOR = data;
+  HOR.dias = HOR.dias || []; HOR.personas = HOR.personas || []; HOR.asignaciones = HOR.asignaciones || [];
+  document.getElementById('hor-herramientas').classList.toggle('oculto', !HOR.editor);
+  document.getElementById('hor-resumen-card').classList.toggle('oculto', !HOR.admin);
+  document.getElementById('hor-reemplazo-card').classList.toggle('oculto', !HOR.admin);
+  document.getElementById('hor-pedir').classList.toggle('oculto', !HOR.yo);
+  pintarHorario();
+  cargarPedidosHorario();
+  if (HOR.admin) { cargarResumenHorario(); cargarReemplazos(); }
+}
+
+function horVacaciones(p, fecha) { return (p.vacaciones || []).some(v => fecha >= v.desde && fecha <= v.hasta); }
+function horFuera(p, fecha) { return (p.fecha_egreso && fecha > p.fecha_egreso) || (p.fecha_ingreso && fecha < p.fecha_ingreso); }
+function horAsig(fecha, turno) { return HOR.asignaciones.filter(a => a.fecha === fecha && a.turno === turno); }
+function horNombre(id) { const p = HOR.personas.find(x => x.id === id); return p ? p.nombre : '?'; }
+function horRangoTxt(d, turno, a) {
+  const ini = (a && a.entrada) ? hhmm(a.entrada) : hhmm(turno === 'manana' ? d.man_ini : d.tar_ini);
+  const fin = (a && a.salida) ? hhmm(a.salida) : hhmm(turno === 'manana' ? d.man_fin : d.tar_fin);
+  return `${ini}–${fin}`;
+}
+
+function pintarHorario() {
+  if (!HOR) return;
+  const [ini, fin] = horRango();
+  const dias = HOR.dias.filter(d => d.fecha >= ini && d.fecha <= fin);
+  const est = document.getElementById('hor-estado');
+  est.innerHTML = HOR.publicado_el
+    ? `<div class="sub" style="margin:6px 0">✅ Publicado el ${new Date(HOR.publicado_el).toLocaleDateString('es-AR')}. Los cambios que se hagan ahora les avisan a todos.</div>`
+    : (HOR.editor ? '<div class="aviso">📝 Borrador: los chicos todavía no lo ven. Cuando esté listo, tocá "📣 Publicar".</div>'
+                  : '<div class="aviso">El horario de este mes todavía no está publicado.</div>');
+  document.getElementById('btn-hor-publicar').classList.toggle('oculto', !!HOR.publicado_el);
+
+  // Mis turnos (para quien está en el personal)
+  const mio = document.getElementById('hor-mio');
+  if (HOR.yo && (HOR.publicado_el || HOR.editor)) {
+    const mis = HOR.asignaciones.filter(a => a.empleado_id === HOR.yo && a.fecha >= ini && a.fecha <= fin);
+    mio.innerHTML = `<div class="card"><b>⭐ Mis turnos</b>${mis.length ? mis.map(a => {
+      const d = HOR.dias.find(x => x.fecha === a.fecha);
+      const con = horAsig(a.fecha, a.turno).filter(o => o.empleado_id !== HOR.yo).map(o => horNombre(o.empleado_id));
+      return `<div class="desglose-fila" style="border-top:1px solid #eee;padding:4px 0"><span><b>${diaTxt(a.fecha)}</b> · ${turnoTxt(a.turno)} ${horRangoTxt(d, a.turno, a)}</span><span class="sub">${con.length ? 'con ' + escaparHtml(con.join(', ')) : 'solo/a'}</span></div>`;
+    }).join('') : '<div class="sub">No tenés turnos en estos días.</div>'}</div>`;
+  } else mio.innerHTML = '';
+
+  const lista = document.getElementById('hor-lista');
+  if (!HOR.editor && !HOR.publicado_el && !HOR.admin) { lista.innerHTML = ''; return; }
+  lista.innerHTML = dias.map(d => {
+    const cerrado = !d.manana && !d.tarde;
+    const linea = (turno) => {
+      const abierto = turno === 'manana' ? d.manana : d.tarde;
+      if (!abierto) return '';
+      const asig = horAsig(d.fecha, turno);
+      const chips = HOR.editor
+        ? HOR.personas.filter(p => !horFuera(p, d.fecha)).map(p => {
+            const a = asig.find(x => x.empleado_id === p.id);
+            const vac = horVacaciones(p, d.fecha);
+            const esp = a && (a.entrada || a.salida) ? ` <small>(${horRangoTxt(d, turno, a)})</small>` : '';
+            return `<button type="button" class="chip hor-chip" data-f="${d.fecha}" data-t="${turno}" data-e="${p.id}" ${vac ? 'disabled' : ''}
+              style="border:1px solid ${a ? 'var(--verde)' : '#ccc'};background:${a ? 'var(--verde)' : '#fff'};color:${a ? '#fff' : vac ? '#aaa' : '#333'};margin:2px;padding:5px 9px;font-size:13px;width:auto">${vac ? '🏖️ ' : ''}${escaparHtml(p.nombre)}${esp}</button>`;
+          }).join('')
+        : (asig.length ? asig.map(a => `<span class="chip" style="background:${a.empleado_id === HOR.yo ? '#ffe9a8' : '#eef4f7'};margin:2px">${escaparHtml(horNombre(a.empleado_id))}${a.entrada || a.salida ? ` (${horRangoTxt(d, turno, a)})` : ''}</span>`).join('') : '<span class="sub">nadie</span>');
+      return `<div style="margin-top:4px"><span class="sub">${turno === 'manana' ? '☀️' : '🌙'} <b>${turnoTxt(turno)}</b> ${horRangoTxt(d, turno)} · ${asig.length} persona${asig.length === 1 ? '' : 's'}</span>
+        ${HOR.editor && asig.length ? ` <a href="#" class="hor-esp" data-f="${d.fecha}" data-t="${turno}" style="font-size:12px">⏱ horario especial</a>` : ''}
+        <div>${chips}</div></div>`;
+    };
+    return `<div class="card" style="margin-top:8px;padding:10px${d.fecha === hoyIso() ? ';border:2px solid var(--celeste)' : ''}">
+      <div class="desglose-fila"><span><b>${diaTxt(d.fecha)}</b>${d.guardado ? ' <span class="sub">(horario cambiado)</span>' : ''}</span>
+        <span>${cerrado ? '<span class="chip chip-no">Cerrado</span>' : ''}${HOR.editor ? ` <a href="#" class="hor-cfg" data-f="${d.fecha}" style="font-size:12px">⚙️</a>` : ''}</span></div>
+      ${linea('manana')}${linea('tarde')}
+      <div class="hor-esp-form" data-f="${d.fecha}"></div>
+    </div>`;
+  }).join('');
+
+  lista.querySelectorAll('.hor-chip').forEach(b => b.onclick = async () => {
+    const f = b.dataset.f, t = b.dataset.t, e = b.dataset.e;
+    const puesto = HOR.asignaciones.some(a => a.fecha === f && a.turno === t && a.empleado_id === e);
+    b.disabled = true;
+    const { error } = await sb.rpc('horario_asignar', { p_empleado: e, p_fecha: f, p_turno: t, p_poner: !puesto, p_entrada: null, p_salida: null });
+    if (error) { alert(error.message); b.disabled = false; return; }
+    if (puesto) HOR.asignaciones = HOR.asignaciones.filter(a => !(a.fecha === f && a.turno === t && a.empleado_id === e));
+    else HOR.asignaciones.push({ empleado_id: e, fecha: f, turno: t, entrada: null, salida: null });
+    const y = window.scrollY; pintarHorario(); window.scrollTo(0, y);
+    if (HOR.admin) cargarResumenHorario();
+  });
+  lista.querySelectorAll('.hor-cfg').forEach(a => a.onclick = (ev) => { ev.preventDefault(); abrirConfigDias([a.dataset.f]); });
+  lista.querySelectorAll('.hor-esp').forEach(a => a.onclick = (ev) => {
+    ev.preventDefault();
+    const f = a.dataset.f, t = a.dataset.t, d = HOR.dias.find(x => x.fecha === f);
+    const box = lista.querySelector(`.hor-esp-form[data-f="${f}"]`);
+    const asig = horAsig(f, t);
+    box.innerHTML = `<div style="border-top:1px dashed #ccc;margin-top:6px;padding-top:6px">
+      <div class="sub">Horario especial (${turnoTxt(t).toLowerCase()} del ${diaTxt(f)}): si alguien entra antes o se va más tarde.</div>
+      <select class="he-p">${asig.map(x => `<option value="${x.empleado_id}">${escaparHtml(horNombre(x.empleado_id))}</option>`).join('')}</select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label>Entra</label><input type="time" class="he-i" value="${hhmm(t === 'manana' ? d.man_ini : d.tar_ini)}"></div>
+        <div><label>Sale</label><input type="time" class="he-s" value="${hhmm(t === 'manana' ? d.man_fin : d.tar_fin)}"></div>
+      </div>
+      <div style="display:flex;gap:8px"><button type="button" class="secundario he-ok" style="flex:1">Guardar</button><button type="button" class="secundario he-normal" style="flex:1">Volver al normal</button></div></div>`;
+    const guardar = async (normal) => {
+      const e = box.querySelector('.he-p').value;
+      const ent = normal ? null : box.querySelector('.he-i').value || null, sal = normal ? null : box.querySelector('.he-s').value || null;
+      const { error } = await sb.rpc('horario_asignar', { p_empleado: e, p_fecha: f, p_turno: t, p_poner: true, p_entrada: ent, p_salida: sal });
+      if (error) { alert(error.message); return; }
+      const x = HOR.asignaciones.find(z => z.fecha === f && z.turno === t && z.empleado_id === e);
+      if (x) { x.entrada = ent; x.salida = sal; }
+      pintarHorario(); if (HOR.admin) cargarResumenHorario();
+    };
+    box.querySelector('.he-ok').onclick = () => guardar(false);
+    box.querySelector('.he-normal').onclick = () => guardar(true);
+  });
+}
+
+// Días y horarios que abre
+let HOR_DF_FECHAS = null;
+function abrirConfigDias(fechas) {
+  HOR_DF_FECHAS = fechas || null;
+  const f = document.getElementById('hor-dias-form');
+  f.classList.remove('oculto');
+  const dow = document.getElementById('hor-df-dow');
+  if (fechas && fechas.length === 1) {
+    const d = HOR.dias.find(x => x.fecha === fechas[0]);
+    dow.innerHTML = `<b>${diaTxt(fechas[0])}</b>`;
+    document.getElementById('hor-df-tipo').value = d.manana && d.tarde ? 'mt' : d.manana ? 'm' : d.tarde ? 't' : 'c';
+    document.getElementById('hor-df-mi').value = hhmm(d.man_ini); document.getElementById('hor-df-mf').value = hhmm(d.man_fin);
+    document.getElementById('hor-df-ti').value = hhmm(d.tar_ini); document.getElementById('hor-df-tf').value = hhmm(d.tar_fin);
+  } else {
+    dow.innerHTML = DIAS_CORTO.map((n, i) => `<label style="display:flex;align-items:center;gap:4px;margin:0;text-transform:none"><input type="checkbox" class="hor-df-d" value="${i}" ${i === 0 ? '' : 'checked'} style="width:auto;margin:0">${n}</label>`).join('');
+    ['mi', 'mf', 'ti', 'tf'].forEach(k => { document.getElementById('hor-df-' + k).value = ''; });
+  }
+  f.scrollIntoView({ behavior: 'smooth' });
+}
+document.getElementById('btn-hor-dias').onclick = () => {
+  const f = document.getElementById('hor-dias-form');
+  if (!f.classList.contains('oculto') && !HOR_DF_FECHAS) { f.classList.add('oculto'); return; }
+  abrirConfigDias(null);
+};
+document.getElementById('btn-hor-df-guardar').onclick = async () => {
+  const res = document.getElementById('hor-res');
+  let fechas = HOR_DF_FECHAS;
+  if (!fechas) {
+    const [ini, fin] = horRango();
+    const marcados = Array.from(document.querySelectorAll('.hor-df-d:checked')).map(c => Number(c.value));
+    fechas = HOR.dias.filter(d => d.fecha >= ini && d.fecha <= fin && marcados.includes(isoDow(d.fecha))).map(d => d.fecha);
+  }
+  if (!fechas.length) { res.innerHTML = '<div class="estado-box estado-error">Elegí al menos un día.</div>'; return; }
+  const tipo = document.getElementById('hor-df-tipo').value;
+  const v = (k) => document.getElementById('hor-df-' + k).value || null;
+  if (['c', 't', 'm'].includes(tipo)) {
+    const sacan = HOR.asignaciones.filter(a => fechas.includes(a.fecha) && ((tipo !== 'm' && tipo !== 'mt' && a.turno === 'manana') || (tipo !== 't' && tipo !== 'mt' && a.turno === 'tarde'))).length;
+    if (sacan && !confirm(`Hay ${sacan} turno(s) asignados que se van a borrar porque ese turno cierra. ¿Seguir?`)) return;
+  }
+  const { error } = tipo === 'r'
+    ? await sb.rpc('horario_dias_restaurar', { p_fechas: fechas })
+    : await sb.rpc('horario_dias_guardar', { p_fechas: fechas, p_manana: tipo === 'mt' || tipo === 'm', p_tarde: tipo === 'mt' || tipo === 't', p_man_ini: v('mi'), p_man_fin: v('mf'), p_tar_ini: v('ti'), p_tar_fin: v('tf') });
+  if (error) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(error.message)}</div>`; return; }
+  res.innerHTML = `<div class="estado-box estado-ok">✅ Guardado (${fechas.length} día${fechas.length > 1 ? 's' : ''}).</div>`;
+  document.getElementById('hor-dias-form').classList.add('oculto');
+  HOR_DF_FECHAS = null;
+  cargarHorario();
+};
+
+document.getElementById('btn-hor-copiar').onclick = async () => {
+  const res = document.getElementById('hor-res');
+  const [ini, fin] = horRango();
+  const mes = document.getElementById('hor-semana').value === 'mes';
+  const atras = mes ? 28 : 7;
+  if (!confirm(mes
+    ? 'Se copia a cada día del mes lo de 4 semanas antes (mismo día de la semana). Solo se llenan los días que están vacíos; después cambiás lo que quieras. ¿Seguir?'
+    : 'Se copia la semana anterior en esta semana (mismo día de la semana). Solo se llenan los días que están vacíos; después cambiás lo que quieras. ¿Seguir?')) return;
+  const { data, error } = await sb.rpc('horario_copiar', { p_desde: ini, p_hasta: fin, p_dias_atras: atras });
+  if (error) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(error.message)}</div>`; return; }
+  res.innerHTML = `<div class="estado-box estado-ok">✅ Se copiaron ${data.copiados} turno(s).${data.saltados ? ` ${data.saltados} no se copiaron (vacaciones, turno cerrado o persona que ya no está).` : ''}${!data.copiados && !data.saltados ? ' No había nada para copiar o los días ya tenían gente.' : ''}</div>`;
+  cargarHorario();
+};
+document.getElementById('btn-hor-borrar').onclick = async () => {
+  const [ini, fin] = horRango();
+  if (!confirm(`¿Borrar todos los turnos asignados del ${ini.split('-').reverse().join('/')} al ${fin.split('-').reverse().join('/')}?`)) return;
+  const { error } = await sb.rpc('horario_borrar_rango', { p_desde: ini, p_hasta: fin });
+  if (error) { alert(error.message); return; }
+  cargarHorario();
+};
+document.getElementById('btn-hor-publicar').onclick = async () => {
+  const ym = document.getElementById('hor-mes').value;
+  if (!confirm(`¿Publicar el horario de ${etiquetaMes(ym)}? Desde ahí lo ve todo el equipo, y cada cambio les aparece como aviso en la app.`)) return;
+  const { error } = await sb.rpc('horario_publicar', { p_mes: ym + '-01' });
+  if (error) { alert(error.message); return; }
+  cargarHorario();
+};
+
+// Resumen (admin)
+async function cargarResumenHorario() {
+  const ym = document.getElementById('hor-mes').value, cont = document.getElementById('hor-resumen');
+  const { data, error } = await sb.rpc('horario_resumen', { p_mes: ym + '-01' });
+  if (error) { cont.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; return; }
+  const ps = data.personas || [], dif = data.diferencias || [];
+  const tot = ps.reduce((s, p) => s + Number(p.costo_estimado || 0), 0);
+  cont.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <tr style="text-align:left"><th>Persona</th><th>Turnos</th><th>Horas horario</th><th>Costo estimado</th><th>Fichadas</th></tr>
+      ${ps.map(p => `<tr style="border-top:1px solid #eee"><td>${escaparHtml(p.nombre)}</td><td>${p.turnos}</td><td>${fmtHs(p.horas_horario)}</td><td>${fmtPesos(p.costo_estimado)}</td>
+        <td>${fmtHs(p.horas_fichadas)}${Number(p.horas_horario_hasta_hoy) ? `<div class="sub">horario hasta ayer: ${fmtHs(p.horas_horario_hasta_hoy)}</div>` : ''}</td></tr>`).join('')}
+      <tr style="border-top:2px solid #ccc;font-weight:bold"><td>Total</td><td></td><td></td><td>${fmtPesos(tot)}</td><td></td></tr></table></div>
+    <div class="sub">Costo estimado = horas del horario × valor hora (feriados dobles). No incluye horas extra, vacaciones ni bonos: lo real sale de lo fichado en Sueldos.</div>
+    ${dif.length ? `<div style="margin-top:8px"><b>⚠️ Diferencias con lo fichado</b>${dif.map(x => `<div class="sub">${diaTxt(x.fecha)} · ${escaparHtml(x.nombre)} · ${turnoTxt(x.turno).toLowerCase()}: ${x.tipo === 'no_ficho' ? 'tenía turno y no fichó' : 'fichó sin tener turno'}</div>`).join('')}</div>` : ''}`;
+}
+
+// Reemplazos (admin)
+async function cargarReemplazos() {
+  const { data, error } = await sb.rpc('horario_reemplazos_listar');
+  if (error) return;
+  document.getElementById('hor-r-usuario').innerHTML = '<option value="">Elegí</option>' + (data.usuarios || []).map(u => `<option value="${u.id}">${escaparHtml(u.nombre)}</option>`).join('');
+  const cont = document.getElementById('hor-reemplazos');
+  cont.innerHTML = (data.reemplazos || []).map(r => `<div class="desglose-fila" style="border-top:1px solid #eee;padding:4px 0"><span>${escaparHtml(r.nombre)} · ${fechaDMA(r.desde)} al ${fechaDMA(r.hasta)}</span><span><a href="#" class="hor-r-del" data-id="${r.id}">quitar</a></span></div>`).join('');
+  cont.querySelectorAll('.hor-r-del').forEach(a => a.onclick = async (ev) => { ev.preventDefault(); await sb.rpc('horario_reemplazo_borrar', { p_id: a.dataset.id }); cargarReemplazos(); });
+}
+document.getElementById('btn-hor-r-guardar').onclick = async () => {
+  const u = document.getElementById('hor-r-usuario').value, d = document.getElementById('hor-r-desde').value, h = document.getElementById('hor-r-hasta').value;
+  if (!u || !d || !h) { alert('Completá persona y fechas.'); return; }
+  const { error } = await sb.rpc('horario_reemplazo_guardar', { p_usuario: u, p_desde: d, p_hasta: h });
+  if (error) { alert(error.message); return; }
+  cargarReemplazos();
+};
+
+// Pedidos de cambio de turno
+async function cargarPedidosHorario() {
+  const hoy = hoyIso();
+  if (HOR.yo) {
+    const mis = HOR.asignaciones.filter(a => a.empleado_id === HOR.yo && a.fecha >= hoy);
+    document.getElementById('hor-p-mio').innerHTML = mis.length ? mis.map(a => `<option value="${a.fecha}|${a.turno}">${diaTxt(a.fecha)} · ${turnoTxt(a.turno)}</option>`).join('') : '<option value="">No tenés turnos próximos este mes</option>';
+    document.getElementById('hor-p-con').innerHTML = '<option value="">Elegí un compañero</option>' + HOR.personas.filter(p => p.id !== HOR.yo).map(p => `<option value="${p.id}">${escaparHtml(p.nombre)}</option>`).join('');
+    const con = document.getElementById('hor-p-con');
+    con.onchange = () => {
+      const suyos = HOR.asignaciones.filter(a => a.empleado_id === con.value && a.fecha >= hoy);
+      document.getElementById('hor-p-suyo').innerHTML = '<option value="">Nada (solo me cubre)</option>' + suyos.map(a => `<option value="${a.fecha}|${a.turno}">${diaTxt(a.fecha)} · ${turnoTxt(a.turno)}</option>`).join('');
+    };
+    con.onchange();
+  }
+  const cont = document.getElementById('hor-pedidos');
+  const { data, error } = await sb.rpc('horario_pedidos_listar');
+  if (error) { cont.innerHTML = ''; return; }
+  const peds = data || [];
+  cont.innerHTML = peds.length ? '<div style="margin-top:8px"></div>' + peds.map(p => {
+    const chip = p.estado === 'aprobado' ? '<span class="chip chip-ok">Aprobado</span>' : p.estado === 'rechazado' ? '<span class="chip chip-no">No aprobado</span>' : '<span class="chip chip-pend">Pendiente</span>';
+    return `<div class="hor-ped" data-id="${p.id}" style="border-top:1px solid #eee;padding:6px 0">
+      <div class="desglose-fila"><span><b>${escaparHtml(p.con_nombre || '?')}</b> cubre a <b>${escaparHtml(p.nombre)}</b> el ${diaTxt(p.fecha).toLowerCase()} (${turnoTxt(p.turno).toLowerCase()})${p.fecha_b ? `, y ${escaparHtml(p.nombre)} cubre a ${escaparHtml(p.con_nombre)} el ${diaTxt(p.fecha_b).toLowerCase()} (${turnoTxt(p.turno_b).toLowerCase()})` : ''}</span><span>${chip}</span></div>
+      ${p.nota ? `<div class="sub">“${escaparHtml(p.nota)}”</div>` : ''}${p.motivo ? `<div class="sub">Motivo: ${escaparHtml(p.motivo)}</div>` : ''}
+      ${p.estado === 'pendiente' ? `<div style="display:flex;gap:8px">${HOR.aprobador ? '<button type="button" class="secundario hp-ok" style="flex:1;margin:4px 0">✅ Aprobar</button><button type="button" class="secundario hp-no" style="flex:1;margin:4px 0">❌ No aprobar</button>' : ''}${p.empleado_id === HOR.yo ? '<button type="button" class="secundario hp-cancel" style="flex:1;margin:4px 0">Cancelar pedido</button>' : ''}</div>` : ''}
+    </div>`;
+  }).join('') : '<div class="sub" style="margin-top:6px">No hay pedidos de cambio.</div>';
+  cont.querySelectorAll('.hor-ped').forEach(el => {
+    const id = el.dataset.id;
+    const ok = el.querySelector('.hp-ok'), no = el.querySelector('.hp-no'), ca = el.querySelector('.hp-cancel');
+    if (ok) ok.onclick = async () => { const { error: e } = await sb.rpc('horario_resolver_pedido', { p_id: id, p_aprobar: true, p_motivo: null }); if (e) { alert(e.message); return; } cargarHorario(); };
+    if (no) no.onclick = async () => { const m = prompt('¿Por qué no se aprueba? (opcional)', ''); if (m === null) return; const { error: e } = await sb.rpc('horario_resolver_pedido', { p_id: id, p_aprobar: false, p_motivo: m }); if (e) { alert(e.message); return; } cargarPedidosHorario(); };
+    if (ca) ca.onclick = async () => { await sb.rpc('horario_pedido_cancelar', { p_id: id }); cargarPedidosHorario(); };
+  });
+}
+document.getElementById('btn-hor-pedir').onclick = async () => {
+  const res = document.getElementById('hor-p-res');
+  const mio = document.getElementById('hor-p-mio').value, con = document.getElementById('hor-p-con').value, suyo = document.getElementById('hor-p-suyo').value;
+  if (!mio || !con) { res.innerHTML = '<div class="estado-box estado-error">Elegí tu turno y quién lo cubre.</div>'; return; }
+  const [f, t] = mio.split('|'); const [fb, tb] = suyo ? suyo.split('|') : [null, null];
+  const { error } = await sb.rpc('horario_pedir_cambio', { p_fecha: f, p_turno: t, p_con: con, p_fecha_b: fb, p_turno_b: tb, p_nota: document.getElementById('hor-p-nota').value, p_empleado: null });
+  if (error) { res.innerHTML = `<div class="estado-box estado-error">⚠️ ${escaparHtml(error.message)}</div>`; return; }
+  res.innerHTML = '<div class="estado-box estado-ok">✅ Pedido enviado. Cuando lo aprueben, se cambia en el horario.</div>';
+  document.getElementById('hor-p-nota').value = '';
+  cargarPedidosHorario();
+};
+
+// Imagen para descargar o mandar por WhatsApp
+document.getElementById('btn-hor-compartir').onclick = async () => {
+  if (!HOR) return;
+  const [ini, fin] = horRango();
+  const dias = HOR.dias.filter(d => d.fecha >= ini && d.fecha <= fin && (d.manana || d.tarde));
+  const W = 900, filaH = 46, cabH = 110;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = cabH + filaH * (dias.length + 1) + 40;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#A8D4E0'; g.fillRect(0, 0, W, 70);
+  g.fillStyle = '#1a1a1a'; g.font = 'bold 34px Georgia'; g.fillText('GATA MAULA', 24, 47);
+  g.font = '20px sans-serif'; g.fillText(`Horario del ${ini.slice(8, 10)}/${ini.slice(5, 7)} al ${fin.slice(8, 10)}/${fin.slice(5, 7)}/${fin.slice(0, 4)}`, 24, 98);
+  const col = [24, 210, 560];
+  let y = cabH + 30;
+  g.font = 'bold 18px sans-serif'; g.fillText('Día', col[0], y); g.fillText('Mañana', col[1], y); g.fillText('Tarde', col[2], y);
+  const yo = HOR.yo;
+  const celda = (d, turno) => {
+    const ab = turno === 'manana' ? d.manana : d.tarde;
+    if (!ab) return '—';
+    const as = horAsig(d.fecha, turno);
+    return `${horRangoTxt(d, turno)}: ` + (as.length ? as.map(a => horNombre(a.empleado_id)).join(', ') : 'nadie');
+  };
+  dias.forEach((d, i) => {
+    y += filaH;
+    if (i % 2 === 0) { g.fillStyle = '#f3f8fa'; g.fillRect(12, y - 30, W - 24, filaH); }
+    const mine = yo && HOR.asignaciones.some(a => a.fecha === d.fecha && a.empleado_id === yo);
+    g.fillStyle = '#1a1a1a';
+    g.font = (mine ? 'bold ' : '') + '17px sans-serif';
+    g.fillText(`${DIAS_CORTO[isoDow(d.fecha)]} ${d.fecha.slice(8, 10)}/${d.fecha.slice(5, 7)}${mine ? ' ⭐' : ''}`, col[0], y);
+    g.font = '15px sans-serif';
+    const corta = (s, max) => { while (g.measureText(s).width > max && s.length > 4) s = s.slice(0, -2); return s; };
+    g.fillText(corta(celda(d, 'manana'), 330), col[1], y);
+    g.fillText(corta(celda(d, 'tarde'), 320), col[2], y);
+  });
+  g.font = '13px sans-serif'; g.fillStyle = '#666';
+  g.fillText(HOR.publicado_el ? 'Puede cambiar: mirá siempre la app.' : 'BORRADOR (todavía no publicado)', 24, c.height - 14);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const nombre = `horario-${ini}.png`;
+  const file = new File([blob], nombre, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Horario Gata Maula' }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+};
+
+// Novedades del horario en el inicio
+async function actualizarNovedadesHorario() {
+  const cont = document.getElementById('avisos-horario'), badge = document.getElementById('badge-horarios');
+  try {
+    const { data, error } = await sb.rpc('horario_novedades');
+    if (error) throw error;
+    const n = data || [];
+    badge.textContent = n.length; badge.classList.toggle('oculto', !n.length);
+    cont.innerHTML = n.length ? `<div class="estado-box aviso-horario" style="cursor:pointer;margin-top:8px;background:#eef6ff;border:1px solid #9cc3e6">🗓️ <b>Cambios en el horario</b>
+      ${n.slice(0, 4).map(x => `<div style="font-size:14px">• ${escaparHtml(x.texto)}</div>`).join('')}${n.length > 4 ? `<div class="sub">y ${n.length - 4} más</div>` : ''}
+      <div class="sub">Tocá para ver el horario.</div></div>` : '';
+    const el = cont.querySelector('.aviso-horario');
+    if (el) el.onclick = () => abrirHorarios(String(n[0].mes).slice(0, 7));
+  } catch (e) { cont.innerHTML = ''; badge.classList.add('oculto'); }
+}
+
+// Aviso al encargado (una sola vez): desde ahora arma el horario
+let avisoHorarioMostrado = false;
+async function mostrarAvisoHorarioEncargado() {
+  if (avisoHorarioMostrado || document.getElementById('aviso-unico')) return; // si está el otro aviso, se muestra la próxima vez
+  avisoHorarioMostrado = true;
+  try { const { data, error } = await sb.rpc('horario_aviso_encargado'); if (error || !data) return; } catch (e) { return; }
+  const nombre = USUARIO_ACTUAL && USUARIO_ACTUAL.nombre ? ', ' + escaparHtml(String(USUARIO_ACTUAL.nombre).split(' ')[0]) : '';
+  const d = document.createElement('div');
+  d.id = 'aviso-unico';
+  d.innerHTML = `<div class="caja">
+    <h2 style="margin-top:0">🗓️ ¡Hola${nombre}! Desde ahora armás vos el horario</h2>
+    <p>Desde enero sos quien arma el horario de todo el equipo (y el tuyo). En el botón <b>"🗓️ Horario"</b> del inicio:</p>
+    <ul style="padding-left:18px">
+      <li>Elegís el mes y tocás el nombre de cada uno en el turno de mañana o de tarde (o en los dos, si hace doble).</li>
+      <li>"📋 Copiar semana anterior" te deja una base para no empezar de cero.</li>
+      <li>"⚙️ Días y horarios que abre" sirve para cambiar los días que solo abrimos a la tarde (como en enero) o los que cerramos.</li>
+      <li>Cuando esté listo, tocás <b>"📣 Publicar"</b> y lo ve todo el equipo. Lo podés cambiar cuando quieras: les avisa a todos en la app.</li>
+      <li>Si dos chicos arreglan cambiar un turno, lo piden en la app y lo aprobás vos.</li>
+    </ul>
+    <button class="big" id="btn-aviso-hor-ok">Ir a armar el horario</button>
+    <button class="secundario" id="btn-aviso-hor-luego">Más tarde</button>
+  </div>`;
+  document.body.appendChild(d);
+  const cerrar = async (ir) => {
+    d.remove();
+    try { await sb.rpc('aviso_usuario_visto', { p_clave: 'horarios-encargado' }); } catch (e) { /* se muestra otra vez */ }
+    if (ir) abrirHorarios();
+  };
+  document.getElementById('btn-aviso-hor-ok').onclick = () => cerrar(true);
+  document.getElementById('btn-aviso-hor-luego').onclick = () => cerrar(false);
+}
 </script>
 </body>
 </html>
