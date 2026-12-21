@@ -1333,6 +1333,13 @@
       <summary><span>🩺 Certificados médicos para revisar <span class="grupo-cant" id="alertas-cert-n"></span></span></summary>
       <div class="grupo-stock-body"><div id="alertas-cert"></div></div>
     </details>
+    <details class="grupo-stock oculto" id="alertas-pagos-det">
+      <summary><span>💵 Pagos sin boleta asociada <span class="grupo-cant" id="alertas-pagos-n"></span></span></summary>
+      <div class="grupo-stock-body">
+        <div class="aviso" style="margin-top:0">Pagos que anotaron en Ingresos y egresos y la app no pudo relacionar con ninguna boleta del calendario. Marcá qué boletas cubre cada uno y se sacan del calendario.</div>
+        <div id="alertas-pagos"></div>
+      </div>
+    </details>
     <details class="grupo-stock">
       <summary><span>Aumentos de más de 7% <span class="grupo-cant" id="alertas-aumentos-n"></span></span></summary>
       <div class="grupo-stock-body">
@@ -4573,7 +4580,9 @@ async function actualizarBadgeAlertas() {
     const { count: faltantes, error: e3 } = await sb.from('produccion_faltantes').select('id', { count: 'exact', head: true }).is('visto_el', null);
     let certs = 0;
     try { const r = await sb.rpc('certificados_pendientes_n'); if (!r.error) certs = Number(r.data) || 0; } catch (e4) { /* todavía sin certificados */ }
-    const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0)) + certs;
+    let pagos = 0;
+    if (USUARIO_ACTUAL.rol === 'admin') { try { const r = await sb.rpc('pagos_sin_boleta_n'); if (!r.error) pagos = Number(r.data) || 0; } catch (e5) { /* nada */ } }
+    const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0)) + certs + pagos;
     badge.textContent = total;
     badge.classList.toggle('oculto', total === 0);
   } catch (e) {
@@ -4584,6 +4593,7 @@ async function actualizarBadgeAlertas() {
 document.getElementById('btn-nav-alertas').onclick = async () => {
   mostrarPantalla('alertas');
   cargarAlertasCertificados();
+  cargarAlertasPagos();
   await cargarAlertas();
 };
 document.getElementById('btn-volver-alertas').onclick = () => { irAHome(); };
@@ -5800,6 +5810,7 @@ function abrirEditorEgreso(cont, f) {
     if (!concepto) { res.innerHTML = '<div class="estado-box estado-error">Elegí o escribí el concepto.</div>'; return; }
     if (!(monto > 0) && f.forma !== 'deuda_proveedores') { res.innerHTML = '<div class="estado-box estado-error">Poné el monto.</div>'; return; }
     if (!fecha) { res.innerHTML = '<div class="estado-box estado-error">Poné la fecha.</div>'; return; }
+    if (normalizarTexto(concepto) === normalizarTexto('PAGO DEUDA PROVEEDORES') && !cont.querySelector('.ed-prov').value.trim()) { res.innerHTML = '<div class="estado-box estado-error">Para un pago a un proveedor tenés que poner el proveedor.</div>'; return; }
     const nombreProv = cont.querySelector('.ed-prov').value.trim();
     let proveedor_id = null;
     if (nombreProv && f.proveedor_id && normalizarTexto(nombreProv) === normalizarTexto(prov)) {
@@ -5996,6 +6007,7 @@ document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
   const forma = document.getElementById('ie-forma').value;
   const proveedorNombre = document.getElementById('ie-proveedor').value.trim();
   if (forma === 'deuda_proveedores' && !proveedorNombre) { alert('Para una deuda tenés que indicar el proveedor.'); return; }
+  if (normalizarTexto(concepto) === normalizarTexto('PAGO DEUDA PROVEEDORES') && !proveedorNombre) { alert('Para anotar un pago a un proveedor tenés que poner el proveedor. Si es nuevo, escribí el nombre y se agrega solo.'); return; }
 
   let proveedorId = null;
   if (proveedorNombre) {
@@ -6816,7 +6828,12 @@ async function buscarPagoYaAnotado(items) {
     const { data } = await sb.from('ingresos_egresos').select('id,fecha,monto,forma,concepto,observaciones').eq('proveedor_id', prov)
       .in('forma', ['egreso_efectivo', 'egreso_banco']).gte('fecha', desde).order('fecha').limit(100);
     // no cuentan los que anotó el propio botón "Pagar" ni los que ya se usaron para marcar otras boletas
-    const libres = (data || []).filter(p => !/^Pago de .* del \d{4}/.test(p.observaciones || '') && !/concepto que se habia cargado/.test(p.observaciones || ''));
+    let usados = new Set();
+    if (data && data.length) {
+      const { data: u } = await sb.from('calendario_pagos').select('pago_id').in('pago_id', data.map(p => p.id));
+      usados = new Set((u || []).map(x => x.pago_id));
+    }
+    const libres = (data || []).filter(p => !usados.has(p.id)).filter(p => !/^Pago de .* del \d{4}/.test(p.observaciones || '') && !/concepto que se habia cargado/.test(p.observaciones || ''));
     const cerca = (suma, obj) => Math.abs(suma - obj) <= 500;   // los chicos redondean
     for (const o of objetivos) {
       const uno = libres.find(p => cerca(Number(p.monto), o.monto));
@@ -6837,7 +6854,7 @@ async function marcarPagadoConAnotado(items, ya) {
   const medio = ya.pagos[0].forma === 'egreso_banco' ? 'banco' : 'efectivo';
   const pct = DESCUENTO_EFECTIVO[items[0].proveedor_id] || 0;
   for (const c of items) {
-    let q = await sb.from('calendario_pagos').update({ pagado: true, fecha_pago: ya.fecha, medio_pago: medio }).eq('id', c.id);
+    let q = await sb.from('calendario_pagos').update({ pagado: true, fecha_pago: ya.fecha, medio_pago: medio, pago_id: ya.pagos[0].id }).eq('id', c.id);
     if (q.error) return q.error;
     let concepto = c.concepto;
     if (c.egreso_id) {
@@ -7917,6 +7934,59 @@ async function cargarAlertasCertificados() {
   det.open = pend.length > 0;
   cont.innerHTML = pend.map(c => `<div class="desglose-fila" style="border-top:1px solid #eee;padding:6px 0"><span>${c.leer_despues ? '⏰ ' : ''}<b>${escaparHtml(c.nombre)}</b> · ${c.fecha_desde ? fechaDMA(c.fecha_desde) + (c.fecha_hasta !== c.fecha_desde ? ' al ' + fechaDMA(c.fecha_hasta) : '') : 'sin fecha'}</span><span><a href="#" class="ir-cert">Revisar</a></span></div>`).join('') || '<div class="sub">No hay certificados para revisar.</div>';
   cont.querySelectorAll('.ir-cert').forEach(a => { a.onclick = (ev) => { ev.preventDefault(); abrirCertificados(); }; });
+}
+
+// ---------- Pagos anotados que no se relacionaron con ninguna boleta del calendario ----------
+async function cargarAlertasPagos() {
+  const cont = document.getElementById('alertas-pagos'), n = document.getElementById('alertas-pagos-n'), det = document.getElementById('alertas-pagos-det');
+  const esAdmin = USUARIO_ACTUAL && USUARIO_ACTUAL.rol === 'admin';
+  det.classList.toggle('oculto', !esAdmin);
+  if (!esAdmin) return;
+  const { data, error } = await sb.rpc('pagos_sin_boleta');
+  if (error) { cont.innerHTML = `<div class="estado-box estado-error">${escaparHtml(error.message)}</div>`; n.textContent = ''; return; }
+  const pagos = data || [];
+  n.textContent = pagos.length ? `(${pagos.length})` : '';
+  det.classList.toggle('oculto', !pagos.length);
+  det.open = pagos.length > 0;
+  cont.innerHTML = pagos.map((p, i) => `<div class="card pago-sb" data-i="${i}" style="margin:8px 0">
+      <div><b>${escaparHtml(p.proveedor)}</b> · ${fechaDMA(p.fecha)} · <b>${formatoPesos(p.monto)}</b> · ${p.forma === 'egreso_banco' ? 'Banco' : 'Efectivo'}</div>
+      <div class="sub">${escaparHtml(p.concepto || '')}${p.anoto ? ' · lo anotó ' + escaparHtml(p.anoto) : ''}${p.observaciones ? ' · ' + escaparHtml(p.observaciones) : ''}</div>
+      ${p.boletas.length ? `<div style="margin-top:6px">${p.boletas.map(b => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:normal;text-transform:none;letter-spacing:0;font-size:15px;color:inherit">
+          <input type="checkbox" class="sb-bol" value="${b.id}" data-total="${b.total}" style="width:auto">
+          <span>${b.fecha_factura ? 'Boleta del ' + fechaDMA(b.fecha_factura) : 'Boleta'}${b.nro ? ' N° ' + escaparHtml(b.nro) : ''} · vence ${fechaDMA(b.vencimiento)} · ${formatoPesos(b.total)}</span></label>`).join('')}</div>
+        <div class="sub sb-suma" style="margin:4px 0">Elegí las boletas que cubre este pago.</div>
+        <button class="sb-asignar">Marcar estas boletas pagadas</button>`
+      : '<div class="sub" style="margin-top:6px">Este proveedor no tiene boletas pendientes en el calendario.</div>'}
+      <button class="secundario sb-descartar" style="margin-top:6px">No corresponde a ninguna boleta</button>
+      <div class="sb-res"></div>
+    </div>`).join('') || '<div class="sub">No hay pagos sin boleta.</div>';
+  cont.querySelectorAll('.pago-sb').forEach(card => {
+    const p = pagos[Number(card.dataset.i)], res = card.querySelector('.sb-res');
+    const elegidas = () => [...card.querySelectorAll('.sb-bol:checked')];
+    const sumaTxt = card.querySelector('.sb-suma');
+    card.querySelectorAll('.sb-bol').forEach(ch => ch.onchange = () => {
+      const tot = elegidas().reduce((a, x) => a + Number(x.dataset.total), 0);
+      if (!tot) { sumaTxt.textContent = 'Elegí las boletas que cubre este pago.'; return; }
+      const pct = Number(p.descuento_pct) || 0;
+      sumaTxt.innerHTML = `Boletas elegidas: <b>${formatoPesos(tot)}</b>${pct > 0 && p.forma === 'egreso_efectivo' ? ` · con ${pct}% por efectivo: <b>${formatoPesos(tot * (1 - pct / 100))}</b>` : ''} · pago: <b>${formatoPesos(p.monto)}</b>`;
+    });
+    const btnA = card.querySelector('.sb-asignar');
+    if (btnA) btnA.onclick = async () => {
+      const ids = elegidas().map(x => x.value);
+      if (!ids.length) { res.innerHTML = '<div class="estado-box estado-error">Elegí al menos una boleta.</div>'; return; }
+      if (!confirm(`¿Marcar ${ids.length === 1 ? 'esa boleta pagada' : 'esas ' + ids.length + ' boletas pagadas'} con el pago de ${formatoPesos(p.monto)} del ${fechaDMA(p.fecha)}?`)) return;
+      btnA.disabled = true;
+      const { error: err } = await sb.rpc('pago_asignar_boletas', { p_egreso: p.id, p_boletas: ids });
+      if (err) { btnA.disabled = false; res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(err.message)}</div>`; return; }
+      await cargarAlertasPagos(); actualizarBadgeAlertas();
+    };
+    card.querySelector('.sb-descartar').onclick = async () => {
+      if (!confirm('¿Sacar este pago de la lista? No se marca ninguna boleta.')) return;
+      const { error: err } = await sb.rpc('pago_sin_boleta_descartar', { p_egreso: p.id });
+      if (err) { res.innerHTML = `<div class="estado-box estado-error">${escaparHtml(err.message)}</div>`; return; }
+      await cargarAlertasPagos(); actualizarBadgeAlertas();
+    };
+  });
 }
 
 // ---------- Aviso único al entrar (una sola vez por usuario) ----------
