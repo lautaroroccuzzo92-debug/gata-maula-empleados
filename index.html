@@ -1333,6 +1333,10 @@
       <summary><span>🩺 Certificados médicos para revisar <span class="grupo-cant" id="alertas-cert-n"></span></span></summary>
       <div class="grupo-stock-body"><div id="alertas-cert"></div></div>
     </details>
+    <details class="grupo-stock oculto" id="alertas-semanal-det">
+      <summary><span>📅 Pasó el día de cobro y no hay pago anotado <span class="grupo-cant" id="alertas-semanal-n"></span></span></summary>
+      <div class="grupo-stock-body"><div id="alertas-semanal"></div></div>
+    </details>
     <details class="grupo-stock oculto" id="alertas-pagos-det">
       <summary><span>💵 Pagos sin boleta asociada <span class="grupo-cant" id="alertas-pagos-n"></span></span></summary>
       <div class="grupo-stock-body">
@@ -4581,7 +4585,8 @@ async function actualizarBadgeAlertas() {
     let certs = 0;
     try { const r = await sb.rpc('certificados_pendientes_n'); if (!r.error) certs = Number(r.data) || 0; } catch (e4) { /* todavía sin certificados */ }
     let pagos = 0;
-    if (USUARIO_ACTUAL.rol === 'admin') { try { const r = await sb.rpc('pagos_sin_boleta_n'); if (!r.error) pagos = Number(r.data) || 0; } catch (e5) { /* nada */ } }
+    if (USUARIO_ACTUAL.rol === 'admin') { try { const r = await sb.rpc('pagos_sin_boleta_n'); if (!r.error) pagos = Number(r.data) || 0; } catch (e5) { /* nada */ }
+      try { const r = await sb.rpc('pagos_semanales_atrasados'); if (!r.error) pagos += (r.data || []).length; } catch (e6) { /* nada */ } }
     const total = (aumentos || 0) + bajos + (e3 ? 0 : (faltantes || 0)) + certs + pagos;
     badge.textContent = total;
     badge.classList.toggle('oculto', total === 0);
@@ -4593,6 +4598,7 @@ async function actualizarBadgeAlertas() {
 document.getElementById('btn-nav-alertas').onclick = async () => {
   mostrarPantalla('alertas');
   cargarAlertasCertificados();
+  cargarAlertasSemanales();
   cargarAlertasPagos();
   await cargarAlertas();
 };
@@ -6000,6 +6006,18 @@ async function idProveedorPorNombre(nombre) {
   } catch (e) { return null; }
 }
 
+// ¿Lo de esa semana ya figura pagado? (solo proveedores semanales: Zecor y Papu). Si falla la búsqueda no se frena la carga
+async function buscarPagoSemanalRepetido(proveedorId, fecha, monto) {
+  try {
+    const { data, error } = await sb.rpc('pago_semanal_repetido', { p_proveedor: proveedorId, p_fecha: fecha, p_monto: monto });
+    return error ? null : data;
+  } catch (e) { return null; }
+}
+function textoPagoSemanalRepetido(r, monto) {
+  const n = Number(r.boletas) || 1;
+  return `⚠️ LO DE ${r.proveedor} YA FIGURA PAGADO:\n\n${n === 1 ? '1 boleta' : n + ' boletas'} por ${formatoPesos(r.total)}, pagada${n === 1 ? '' : 's'} el ${histFecha(r.fecha_pago)}.\n\nSi anotás estos ${formatoPesos(monto)} y es el mismo pago, va a quedar dos veces.\n\nAceptar = anotarlo igual (es otro pago distinto)\nCancelar = no anotarlo`;
+}
+
 document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
   const concepto = document.getElementById('ie-concepto').value.trim();
   const monto = Number(document.getElementById('ie-monto').value || 0);
@@ -6042,6 +6060,11 @@ document.getElementById('btn-guardar-ingreso-egreso').onclick = async () => {
     formas: esDeuda ? ['deuda_proveedores'] : (forma === 'otros_ingresos' ? ['otros_ingresos'] : ['egreso_efectivo', 'egreso_banco', 'otras_deudas'])
   });
   if (repetida && !confirm(textoCargaRepetida(repetida))) return;
+  // Zecor / Papu: si lo de esa semana ya figura pagado, avisar antes de anotar otro pago
+  if (!repetida && proveedorId && (forma === 'egreso_efectivo' || forma === 'egreso_banco')) {
+    const ya = await buscarPagoSemanalRepetido(proveedorId, fecha, monto);
+    if (ya && !confirm(textoPagoSemanalRepetido(ya, monto))) return;
+  }
   const { error } = await sb.from('ingresos_egresos').insert(registro);
   if (error) { alert('Error al guardar: ' + error.message); return; }
   document.getElementById('ingreso-egreso-form').classList.add('oculto');
@@ -7934,6 +7957,40 @@ async function cargarAlertasCertificados() {
   det.open = pend.length > 0;
   cont.innerHTML = pend.map(c => `<div class="desglose-fila" style="border-top:1px solid #eee;padding:6px 0"><span>${c.leer_despues ? '⏰ ' : ''}<b>${escaparHtml(c.nombre)}</b> · ${c.fecha_desde ? fechaDMA(c.fecha_desde) + (c.fecha_hasta !== c.fecha_desde ? ' al ' + fechaDMA(c.fecha_hasta) : '') : 'sin fecha'}</span><span><a href="#" class="ir-cert">Revisar</a></span></div>`).join('') || '<div class="sub">No hay certificados para revisar.</div>';
   cont.querySelectorAll('.ir-cert').forEach(a => { a.onclick = (ev) => { ev.preventDefault(); abrirCertificados(); }; });
+}
+
+// ---------- Zecor / Papu: pasó el día de cobro y nadie anotó el pago ----------
+async function cargarAlertasSemanales() {
+  const cont = document.getElementById('alertas-semanal'), n = document.getElementById('alertas-semanal-n'), det = document.getElementById('alertas-semanal-det');
+  det.classList.add('oculto');
+  if (!USUARIO_ACTUAL || USUARIO_ACTUAL.rol !== 'admin') return;
+  const { data, error } = await sb.rpc('pagos_semanales_atrasados');
+  if (error) return;
+  const lista = data || [];
+  n.textContent = lista.length ? `(${lista.length})` : '';
+  det.classList.toggle('oculto', !lista.length);
+  det.open = lista.length > 0;
+  cont.innerHTML = lista.map((g, i) => {
+    const pct = Number(g.descuento_pct) || 0;
+    return `<div class="card pago-sem" data-i="${i}" style="margin:8px 0">
+      <div><b>${escaparHtml(g.proveedor)}</b> · cobraba el ${fechaDMA(g.vencimiento)} · <b>${formatoPesos(g.total)}</b></div>
+      ${pct > 0 ? `<div class="sub">Con ${pct}% por efectivo: ${formatoPesos(g.total * (1 - pct / 100))}</div>` : ''}
+      <div class="sub">${g.boletas.map(b => `Boleta del ${fechaDMA(b.fecha_factura)}: ${formatoPesos(b.total)}`).join('<br>')}</div>
+      <div class="sub" style="margin-top:6px">Si ya se le pagó, anotá el pago en Ingresos/Egresos y las boletas se marcan solas.</div>
+      <button class="secundario sem-pasar" style="margin-top:6px">No pasó a cobrar: pasar al ${fechaDMA(g.proximo)}</button>
+      <div class="sem-res"></div>
+    </div>`;
+  }).join('');
+  cont.querySelectorAll('.pago-sem').forEach(card => {
+    const g = lista[Number(card.dataset.i)], btn = card.querySelector('.sem-pasar');
+    btn.onclick = async () => {
+      if (!confirm(`¿Pasar lo de ${g.proveedor} (${formatoPesos(g.total)}) al ${fechaDMA(g.proximo)}? Sigue pendiente de pago.`)) return;
+      btn.disabled = true;
+      const { error: err } = await sb.rpc('pago_semanal_pasar', { p_boletas: g.boletas.map(b => b.id) });
+      if (err) { btn.disabled = false; card.querySelector('.sem-res').innerHTML = `<div class="estado-box estado-error">${escaparHtml(err.message)}</div>`; return; }
+      await cargarAlertasSemanales(); actualizarBadgeAlertas();
+    };
+  });
 }
 
 // ---------- Pagos anotados que no se relacionaron con ninguna boleta del calendario ----------
